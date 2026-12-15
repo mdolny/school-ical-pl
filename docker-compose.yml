@@ -1,0 +1,24 @@
+services:
+  school-ical:
+    build: .
+    image: school-ical-pl:local
+    restart: unless-stopped
+    ports:
+      # Local only. Put an HTTPS reverse proxy in front to reach it from elsewhere.
+      - "127.0.0.1:8082:8080"
+    # TIMEZONE, WEEKS_AHEAD, CACHE_TTL_SECONDS and UID_DOMAIN come from .env
+    # (the app has defaults for each).
+    env_file: .env
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
