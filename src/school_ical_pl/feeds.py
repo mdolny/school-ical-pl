@@ -248,8 +248,12 @@ def _lesson_event(lesson: Lesson, login: str, settings: Settings) -> ICalEvent:
 
 def _fetch_week(
     api_token: str | None, week_str: str, week_offset: int, child_name: str
-) -> JsonObject | None:
-    """One week of the timetable, or None (logged) when the request or the response shape fails."""
+) -> list[Lesson] | None:
+    """The lessons of one week, or None (logged) when the request fails.
+
+    Parsing happens outside the `try`: a response that arrives but holds a null `Timetable` must
+    still raise, as it always did, and not be mistaken for a failed request.
+    """
     try:
         timetable: JsonObject = api_get(api_token, f"Timetables?weekStart={week_str}")[
             "Timetable"
@@ -260,7 +264,7 @@ def _fetch_week(
             exc_info=True,
         )
         return None
-    return timetable
+    return parse_timetable(timetable)
 
 
 def build_ics(rt: Runtime, login: str) -> bytes:
@@ -277,10 +281,10 @@ def build_ics(rt: Runtime, login: str) -> bytes:
     for week_offset in range(settings.weeks_ahead):
         week_monday = monday + timedelta(weeks=week_offset)
         week_str = week_monday.strftime("%Y-%m-%d")
-        timetable = _fetch_week(api_token, week_str, week_offset, child_name)
-        if timetable is None:
+        lessons = _fetch_week(api_token, week_str, week_offset, child_name)
+        if lessons is None:
             continue
-        for lesson in parse_timetable(timetable):
+        for lesson in lessons:
             cal.add_component(_lesson_event(lesson, login, settings))
 
     ics: bytes = cal.to_ical()

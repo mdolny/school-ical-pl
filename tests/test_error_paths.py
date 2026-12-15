@@ -1,7 +1,7 @@
 """Failure handling and malformed upstream data, as the unchanged app.py deals with them today."""
 
 import pytest
-from conftest import LOGIN, PORTAL, auth
+from conftest import API, LOGIN, PORTAL, auth
 from icalendar import Calendar
 
 
@@ -127,3 +127,27 @@ def test_malformed_conference_and_free_day_entries_are_skipped_or_fall_back_to_a
     assert _uids(data) == ["librus-ptc-7000101-3", "librus-freeday-7000101-7"]
     bad_time = next(c for c in Calendar.from_ical(data).walk() if c.name == "VEVENT")
     assert "DTEND" not in bad_time  # an unreadable time falls back to an all-day event
+
+
+def test_a_null_timetable_in_a_good_response_still_raises_and_is_not_cached_as_empty(
+    client, librus, frozen_time, clock
+):
+    """`{"Timetable": null}` raised AttributeError in the pre-models build; it must not become a skipped week."""
+    from school_ical_pl.feeds import build_ics
+
+    _signed_in(librus)
+    librus.add_lookups()
+    librus.add_events()
+    librus.mock.get(f"{API}/Timetables", json={"Timetable": None})
+
+    assert client.get(auth("/")).status_code == 200  # signs in and loads the children
+    rt = client.application.extensions["school_ical_pl"]
+    with pytest.raises(AttributeError, match="items"):
+        build_ics(rt, LOGIN)
+
+    response = client.get(auth(f"/{LOGIN}/calendar.ics"))
+
+    assert response.status_code == 503  # the route's retry fails the same way
+    assert (
+        rt.state.caches[LOGIN].ics is None
+    )  # no empty calendar is kept for 30 minutes
