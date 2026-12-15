@@ -9,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY src/ src/
 COPY app.py .
 
 # Create non-root user
@@ -16,6 +17,9 @@ RUN addgroup --system --gid 1001 appgroup && \
     adduser --system --uid 1001 --ingroup appgroup appuser
 
 USER appuser
+
+# The package lives in src/ (no pip install step: runtime dependencies come from requirements.txt).
+ENV PYTHONPATH=/app/src
 
 EXPOSE 8080
 

@@ -1,7 +1,7 @@
-"""Shared harness for the characterization tests of the unchanged app.py.
+"""Shared harness for the characterization tests.
 
-app.py reads its configuration and may call sys.exit() at import time, so the environment is set
-here, before the first import. Every Librus endpoint is mocked with `responses`; sockets are blocked.
+The app is built with `create_app(settings, clock=...)` from fake settings, so nothing here depends
+on the process environment. Every Librus endpoint is mocked with `responses`; sockets are blocked.
 """
 
 import itertools
@@ -18,19 +18,16 @@ import responses
 import time_machine
 from responses import matchers
 
-# --- Environment, set before app.py is imported -------------------------------------------------
-# Overwrite (not setdefault) so a developer's real credentials can never leak into a test run.
-TEST_ACCESS_TOKEN = "test-access-token"
-for _name in ("CACHE_TTL_SECONDS", "WEEKS_AHEAD", "TIMEZONE", "UID_DOMAIN"):
-    os.environ.pop(_name, None)
-os.environ.update(
-    LIBRUS_EMAIL="parent@example.invalid",
-    LIBRUS_PASS="test-password",
-    ACCESS_TOKEN=TEST_ACCESS_TOKEN,
-    REQUIRE_AUTH="true",
-)
+from school_ical_pl.config import Settings
+from school_ical_pl.web.app import create_app
 
-import app as app_module
+TEST_ACCESS_TOKEN = "test-access-token"
+TEST_SETTINGS = Settings(
+    librus_email="parent@example.invalid",
+    librus_pass="test-password",
+    access_token=TEST_ACCESS_TOKEN,
+    require_auth=True,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GOLDEN = Path(__file__).parent / "golden"
@@ -71,7 +68,7 @@ def _no_network(monkeypatch):
 
 
 class FakeClock:
-    """Stands in for `time.monotonic` inside app.py, so cache and token ages are controllable."""
+    """Passed to `create_app(clock=...)` in place of `time.monotonic`, so ages are controllable."""
 
     def __init__(self, start: float = 1_000_000.0):
         self.now = start
@@ -84,33 +81,8 @@ class FakeClock:
 
 
 @pytest.fixture
-def clock(monkeypatch):
-    fake = FakeClock()
-    # app.py only uses time.monotonic(); give it a stand-in module so nothing else is affected.
-    monkeypatch.setattr(
-        app_module, "time", types.SimpleNamespace(monotonic=fake.monotonic)
-    )
-    return fake
-
-
-@pytest.fixture(autouse=True)
-def _reset_state(monkeypatch):
-    """app.py keeps its state in a module-level dict: empty it before and after every test."""
-    monkeypatch.setattr(app_module, "ACCESS_TOKEN", TEST_ACCESS_TOKEN)
-    for key, empty in (
-        ("portal_token", None),
-        ("portal_refresh", None),
-        ("children", {}),
-        ("caches", {}),
-        ("event_caches", {}),
-        ("lookups", {}),
-    ):
-        app_module._state[key] = empty
-    yield
-    for key in ("children", "caches", "event_caches", "lookups"):
-        app_module._state[key] = {}
-    app_module._state["portal_token"] = None
-    app_module._state["portal_refresh"] = None
+def clock():
+    return FakeClock()
 
 
 @pytest.fixture
@@ -259,15 +231,18 @@ def librus():
 
 
 @pytest.fixture
-def client():
-    app_module.app.config["TESTING"] = True
-    return app_module.app.test_client()
+def client(clock):
+    app = create_app(TEST_SETTINGS, clock=clock.monotonic)
+    app.config["TESTING"] = True
+    return app.test_client()
 
 
 def load_app_copy(monkeypatch, clock: FakeClock, **env: str):
-    """Import a fresh copy of app.py under other environment settings (it reads them at import)."""
-    import importlib.util
+    """Build another app from environment variables, the way the app.py shim does.
 
+    Returns an object with an `.app` attribute. Raises what `Settings.from_env()` raises (KeyError
+    for a missing credential, SystemExit(1) for a missing token while auth is required).
+    """
     for name in (
         "CACHE_TTL_SECONDS",
         "WEEKS_AHEAD",
@@ -279,12 +254,9 @@ def load_app_copy(monkeypatch, clock: FakeClock, **env: str):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    spec = importlib.util.spec_from_file_location("app_copy", Path(app_module.__file__))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    module.time = types.SimpleNamespace(monotonic=clock.monotonic)
-    module.app.config["TESTING"] = True
-    return module
+    app = create_app(Settings.from_env(), clock=clock.monotonic)
+    app.config["TESTING"] = True
+    return types.SimpleNamespace(app=app)
 
 
 def auth(path: str) -> str:

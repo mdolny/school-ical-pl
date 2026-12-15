@@ -1,6 +1,6 @@
 # Tests
 
-Characterization tests of `app.py` as it is: they pin today's behaviour (including known defects) so
+Characterization tests of the app as it was before the refactor (T2 only moved the code into `src/school_ical_pl/`): they pin today's behaviour (including known defects) so
 that the refactor can be checked against them. They use no network and no real data.
 
 ```sh
@@ -15,3 +15,6 @@ UPDATE_GOLDEN=1 .venv/bin/python -m pytest tests/test_feeds_golden.py   # rewrit
 - `golden/`: today's `calendar.ics` and `events.ics` for the frozen time 2026-03-04 10:00 Europe/Warsaw.
 - `test_known_defects.py`: the correct behaviour for known bugs, marked `xfail(strict=True)`. The
   step that fixes a bug must remove its marker in the same PR.
+- `conftest.py` builds the app with `create_app(settings, clock=...)` from fake settings, with a fake
+  monotonic clock; `test_package_layout.py` covers `Settings`, the factory, import without side effects
+  and the `app.py` shim.
