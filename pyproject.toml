@@ -14,13 +14,18 @@ version = "0.0.0"
 requires-python = ">=3.12"
 
 [dependency-groups]
-# Keep these pins identical to the "Install test tools" step in .github/workflows/ci.yml.
+# Keep these pins identical to the "Install test tools" and "Install mypy" steps in .github/workflows/ci.yml.
 dev = [
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "responses==0.26.3",
   "time-machine==3.6.0",
+  "mypy==2.4.1",
+  "types-requests==2.33.0.20261030",
 ]
+
+[tool.setuptools.package-data]
+school_ical_pl = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -34,3 +39,9 @@ source = ["school_ical_pl"]
 [tool.coverage.report]
 show_missing = true
 exclude_lines = ["pragma: no cover", 'if __name__ == "__main__":']
+
+[tool.mypy]
+strict = true
+files = ["src/school_ical_pl"]
+# icalendar ships no type hints for its constructors; calls into it are the only untyped calls allowed.
+untyped_calls_exclude = ["icalendar"]

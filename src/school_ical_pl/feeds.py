@@ -1,229 +1,218 @@
-"""The two iCalendar feeds: the timetable and the events (exams, conferences, free days)."""
+"""The two iCalendar feeds: the timetable and the events (exams, conferences, free days).
+
+The builders turn parsed models into events (`parse.py` does the JSON); nothing here reads raw dicts.
+"""
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from icalendar import Calendar
 from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
+from school_ical_pl.config import Settings
+from school_ical_pl.models import (
+    Exam,
+    FeedCache,
+    FreeDay,
+    JsonObject,
+    Lesson,
+    Lookups,
+    Meeting,
+    Window,
+)
+from school_ical_pl.parse import (
+    parse_exams,
+    parse_free_days,
+    parse_meetings,
+    parse_timetable,
+)
 from school_ical_pl.portal import Runtime, get_api_token
 
 log = logging.getLogger(__name__)
 
 
-def build_events_ics(rt: Runtime, login):
-    api_token = get_api_token(rt, login)
-    child_name = rt.state.children[login].name
-    lookups = get_lookups(rt, login)
-
+def _new_calendar(
+    product: str, title: str, child_name: str, uid_domain: str
+) -> Calendar:
     cal = Calendar()
-    cal.add(
-        "prodid", f"-//Librus Synergia Events//{child_name}//{rt.settings.uid_domain}//"
-    )
+    cal.add("prodid", f"-//{product}//{child_name}//{uid_domain}//")
     cal.add("version", "2.0")
-    cal.add("X-WR-CALNAME", f"Synergia Wydarzenia - {child_name}")
-    cal.add("NAME", f"Synergia Wydarzenia - {child_name}")
+    cal.add("X-WR-CALNAME", f"{title} - {child_name}")
+    cal.add("NAME", f"{title} - {child_name}")
     cal.add("X-WR-TIMEZONE", "Europe/Warsaw")
     cal.add("CALSCALE", "GREGORIAN")
     cal.add("METHOD", "PUBLISH")
+    return cal
 
-    today = datetime.now(rt.settings.tz).date()
+
+def _fetch_items(
+    api_token: str | None, endpoint: str, child_name: str
+) -> list[JsonObject]:
+    """The list under `endpoint` in the response; any failure is logged and gives an empty list."""
+    try:
+        data = api_get(api_token, endpoint)
+        items: list[JsonObject] = data.get(endpoint, [])
+        log.info(f"Fetched {len(items)} {endpoint} for {child_name}")
+    except Exception as e:
+        log.warning(f"{endpoint} fetch failed for {child_name}: {e}", exc_info=True)
+        items = []
+    return items
+
+
+def _cached(
+    rt: Runtime,
+    login: str,
+    caches: dict[str, FeedCache],
+    build: Callable[[Runtime, str], bytes],
+    message: str,
+) -> bytes:
+    """The cached feed for `login`, rebuilt when it is older than the cache TTL."""
+    if login not in caches:
+        caches[login] = FeedCache()
+    cache = caches[login]
+    now = rt.clock()
+    if cache.ics is None or (now - cache.ts) > rt.settings.cache_ttl:
+        cache.ics = build(rt, login)
+        cache.ts = now
+        log.info(f"{message} for {rt.state.children[login].name}")
+    return cache.ics
+
+
+# ---------------------------------------------------------------------------
+# Events calendar (exams, PT conferences, free days)
+# ---------------------------------------------------------------------------
+
+
+def _exam_event(
+    exam: Exam, lookups: Lookups, login: str, settings: Settings
+) -> ICalEvent:
+    cat_name = lookups.hw_categories.get(exam.category_id, "Wydarzenie")
+    subj_name = lookups.subjects.get(exam.subject_id, "")
+    teacher = lookups.users.get(exam.teacher_id, "")
+
+    # Build summary: [Category] Subject - Content
+    summary_parts = [f"[{cat_name}]"]
+    if subj_name:
+        summary_parts.append(subj_name)
+    if exam.content:
+        summary_parts.append(f"- {exam.content}")
+
+    ev = ICalEvent()
+    ev.add("uid", f"librus-event-{login}-{exam.id}@{settings.uid_domain}")
+    ev.add("summary", " ".join(summary_parts))
+
+    # If we have a specific time, create a timed event; otherwise all-day
+    if exam.time_from:
+        try:
+            dt_start = datetime.strptime(
+                f"{exam.day.isoformat()} {exam.time_from}", "%Y-%m-%d %H:%M"
+            ).replace(tzinfo=settings.tz)
+            ev.add("dtstart", dt_start)
+            ev.add("dtend", dt_start + timedelta(minutes=45))
+        except ValueError:
+            ev.add("dtstart", exam.day)
+    else:
+        ev.add("dtstart", exam.day)
+
+    desc_parts = []
+    if exam.content:
+        desc_parts.append(exam.content)
+    if teacher:
+        desc_parts.append(f"Nauczyciel: {teacher}")
+    if cat_name:
+        desc_parts.append(f"Typ: {cat_name}")
+    if exam.lesson_no:
+        desc_parts.append(f"Lekcja nr: {exam.lesson_no}")
+    if desc_parts:
+        ev.add("description", "\n".join(desc_parts))
+    return ev
+
+
+def _meeting_event(
+    meeting: Meeting, lookups: Lookups, login: str, settings: Settings
+) -> ICalEvent:
+    teacher = lookups.users.get(meeting.teacher_id, "")
+
+    ev = ICalEvent()
+    ev.add("uid", f"librus-ptc-{login}-{meeting.id}@{settings.uid_domain}")
+    ev.add("summary", f"[Zebranie] {meeting.topic}")
+
+    if meeting.time and meeting.time != "00:00:00":
+        try:
+            time_str = meeting.time[:5]  # HH:MM from HH:MM:SS
+            dt_start = datetime.strptime(
+                f"{meeting.day.isoformat()} {time_str}", "%Y-%m-%d %H:%M"
+            ).replace(tzinfo=settings.tz)
+            ev.add("dtstart", dt_start)
+            ev.add("dtend", dt_start + timedelta(hours=1))
+        except ValueError:
+            ev.add("dtstart", meeting.day)
+    else:
+        ev.add("dtstart", meeting.day)
+
+    desc_parts = [meeting.topic]
+    if teacher:
+        desc_parts.append(f"Nauczyciel: {teacher}")
+    ev.add("description", "\n".join(desc_parts))
+    return ev
+
+
+def _free_day_event(free_day: FreeDay, login: str, settings: Settings) -> ICalEvent:
+    ev = ICalEvent()
+    ev.add("uid", f"librus-freeday-{login}-{free_day.id}@{settings.uid_domain}")
+    ev.add("summary", f"[Wolne] {free_day.name}")
+    ev.add("dtstart", free_day.date_from)
+    # iCal all-day events: DTEND is exclusive, so add 1 day
+    ev.add("dtend", free_day.date_to + timedelta(days=1))
+    ev.add("description", free_day.name)
+    return ev
+
+
+def _window(settings: Settings) -> Window:
+    """From 2 weeks ago up to WEEKS_AHEAD weeks into the future."""
+    today = datetime.now(settings.tz).date()
+    return Window(
+        start=today - timedelta(weeks=2),
+        end=today + timedelta(weeks=settings.weeks_ahead),
+    )
+
+
+def build_events_ics(rt: Runtime, login: str) -> bytes:
+    api_token = get_api_token(rt, login)
+    child_name = rt.state.children[login].name
+    lookups = get_lookups(rt, login)
+    settings = rt.settings
+
+    cal = _new_calendar(
+        "Librus Synergia Events", "Synergia Wydarzenia", child_name, settings.uid_domain
+    )
+    window = _window(settings)
 
     # --- 1. HomeWorks (exams, quizzes, projects, etc.) ---
-    try:
-        hw_data = api_get(api_token, "HomeWorks")
-        homeworks = hw_data.get("HomeWorks", [])
-        log.info(f"Fetched {len(homeworks)} HomeWorks for {child_name}")
-    except Exception as e:
-        log.warning(f"HomeWorks fetch failed for {child_name}: {e}", exc_info=True)
-        homeworks = []
-
-    for hw in homeworks:
-        hw_date_str = hw.get("Date", "")
-        if not hw_date_str:
-            continue
-        try:
-            hw_date = (
-                datetime.strptime(hw_date_str, "%Y-%m-%d")
-                .replace(tzinfo=rt.settings.tz)
-                .date()
-            )
-        except ValueError:
-            continue
-        # Only include events from 2 weeks ago up to WEEKS_AHEAD into the future
-        if hw_date < today - timedelta(weeks=2) or hw_date > today + timedelta(
-            weeks=rt.settings.weeks_ahead
-        ):
-            continue
-
-        hw_id = hw.get("Id", 0)
-        content = hw.get("Content", "").strip()
-        cat_id = (hw.get("Category") or {}).get("Id")
-        cat_name = lookups["hw_categories"].get(cat_id, "Wydarzenie")
-        subj_id = (hw.get("Subject") or {}).get("Id")
-        subj_name = lookups["subjects"].get(subj_id, "")
-        teacher_id = (hw.get("CreatedBy") or {}).get("Id")
-        teacher = lookups["users"].get(teacher_id, "")
-        lesson_no = hw.get("LessonNo")
-        time_from = hw.get("TimeFrom", "")
-
-        # Build summary: [Category] Subject - Content
-        summary_parts = [f"[{cat_name}]"]
-        if subj_name:
-            summary_parts.append(subj_name)
-        if content:
-            summary_parts.append(f"- {content}")
-        summary = " ".join(summary_parts)
-
-        ev = ICalEvent()
-        ev.add("uid", f"librus-event-{login}-{hw_id}@{rt.settings.uid_domain}")
-        ev.add("summary", summary)
-
-        # If we have a specific time, create a timed event; otherwise all-day
-        if time_from:
-            try:
-                dt_start = datetime.strptime(
-                    f"{hw_date_str} {time_from}", "%Y-%m-%d %H:%M"
-                ).replace(tzinfo=rt.settings.tz)
-                ev.add("dtstart", dt_start)
-                ev.add("dtend", dt_start + timedelta(minutes=45))
-            except ValueError:
-                ev.add("dtstart", hw_date)
-        else:
-            ev.add("dtstart", hw_date)
-
-        desc_parts = []
-        if content:
-            desc_parts.append(content)
-        if teacher:
-            desc_parts.append(f"Nauczyciel: {teacher}")
-        if cat_name:
-            desc_parts.append(f"Typ: {cat_name}")
-        if lesson_no:
-            desc_parts.append(f"Lekcja nr: {lesson_no}")
-        if desc_parts:
-            ev.add("description", "\n".join(desc_parts))
-
-        cal.add_component(ev)
+    homeworks = _fetch_items(api_token, "HomeWorks", child_name)
+    for exam in parse_exams(homeworks, window):
+        cal.add_component(_exam_event(exam, lookups, login, settings))
 
     # --- 2. ParentTeacherConferences ---
-    try:
-        ptc_data = api_get(api_token, "ParentTeacherConferences")
-        conferences = ptc_data.get("ParentTeacherConferences", [])
-        log.info(
-            f"Fetched {len(conferences)} ParentTeacherConferences for {child_name}"
-        )
-    except Exception as e:
-        log.warning(
-            f"ParentTeacherConferences fetch failed for {child_name}: {e}",
-            exc_info=True,
-        )
-        conferences = []
-
-    for ptc in conferences:
-        ptc_date_str = ptc.get("Date", "")
-        if not ptc_date_str:
-            continue
-        try:
-            ptc_date = (
-                datetime.strptime(ptc_date_str, "%Y-%m-%d")
-                .replace(tzinfo=rt.settings.tz)
-                .date()
-            )
-        except ValueError:
-            continue
-        if ptc_date < today - timedelta(weeks=2) or ptc_date > today + timedelta(
-            weeks=rt.settings.weeks_ahead
-        ):
-            continue
-
-        ptc_id = ptc.get("Id", 0)
-        topic = ptc.get("Topic", "Zebranie z rodzicami")
-        ptc_time = ptc.get("Time", "")
-        teacher_id = (ptc.get("Teacher") or {}).get("Id")
-        teacher = lookups["users"].get(teacher_id, "")
-
-        ev = ICalEvent()
-        ev.add("uid", f"librus-ptc-{login}-{ptc_id}@{rt.settings.uid_domain}")
-        ev.add("summary", f"[Zebranie] {topic}")
-
-        if ptc_time and ptc_time != "00:00:00":
-            try:
-                time_str = ptc_time[:5]  # HH:MM from HH:MM:SS
-                dt_start = datetime.strptime(
-                    f"{ptc_date_str} {time_str}", "%Y-%m-%d %H:%M"
-                ).replace(tzinfo=rt.settings.tz)
-                ev.add("dtstart", dt_start)
-                ev.add("dtend", dt_start + timedelta(hours=1))
-            except ValueError:
-                ev.add("dtstart", ptc_date)
-        else:
-            ev.add("dtstart", ptc_date)
-
-        desc_parts = [topic]
-        if teacher:
-            desc_parts.append(f"Nauczyciel: {teacher}")
-        ev.add("description", "\n".join(desc_parts))
-        cal.add_component(ev)
+    conferences = _fetch_items(api_token, "ParentTeacherConferences", child_name)
+    for meeting in parse_meetings(conferences, window):
+        cal.add_component(_meeting_event(meeting, lookups, login, settings))
 
     # --- 3. SchoolFreeDays ---
-    try:
-        sfd_data = api_get(api_token, "SchoolFreeDays")
-        free_days = sfd_data.get("SchoolFreeDays", [])
-        log.info(f"Fetched {len(free_days)} SchoolFreeDays for {child_name}")
-    except Exception as e:
-        log.warning(f"SchoolFreeDays fetch failed for {child_name}: {e}", exc_info=True)
-        free_days = []
+    free_days = _fetch_items(api_token, "SchoolFreeDays", child_name)
+    for free_day in parse_free_days(free_days, window):
+        cal.add_component(_free_day_event(free_day, login, settings))
 
-    for fd in free_days:
-        fd_from_str = fd.get("DateFrom", "")
-        fd_to_str = fd.get("DateTo", fd_from_str)
-        fd_name = fd.get("Name", "Dzień wolny")
-        fd_id = fd.get("Id", 0)
-        if not fd_from_str:
-            continue
-        try:
-            fd_from = (
-                datetime.strptime(fd_from_str, "%Y-%m-%d")
-                .replace(tzinfo=rt.settings.tz)
-                .date()
-            )
-            fd_to = (
-                datetime.strptime(fd_to_str, "%Y-%m-%d")
-                .replace(tzinfo=rt.settings.tz)
-                .date()
-            )
-        except ValueError:
-            continue
-        # Include free days that overlap with our date window
-        window_start = today - timedelta(weeks=2)
-        window_end = today + timedelta(weeks=rt.settings.weeks_ahead)
-        if fd_to < window_start or fd_from > window_end:
-            continue
-
-        ev = ICalEvent()
-        ev.add("uid", f"librus-freeday-{login}-{fd_id}@{rt.settings.uid_domain}")
-        ev.add("summary", f"[Wolne] {fd_name}")
-        ev.add("dtstart", fd_from)
-        # iCal all-day events: DTEND is exclusive, so add 1 day
-        ev.add("dtend", fd_to + timedelta(days=1))
-        ev.add("description", fd_name)
-        cal.add_component(ev)
-
-    return cal.to_ical()
+    ics: bytes = cal.to_ical()
+    return ics
 
 
-def get_cached_events_ics(rt: Runtime, login):
-    if login not in rt.state.event_caches:
-        rt.state.event_caches[login] = {"ics": None, "ts": 0.0}
-    cache = rt.state.event_caches[login]
-    now = rt.clock()
-    if cache["ics"] is None or (now - cache["ts"]) > rt.settings.cache_ttl:
-        cache["ics"] = build_events_ics(rt, login)
-        cache["ts"] = now
-        log.info(f"Events cache updated for {rt.state.children[login].name}")
-    return cache["ics"]
+def get_cached_events_ics(rt: Runtime, login: str) -> bytes:
+    return _cached(
+        rt, login, rt.state.event_caches, build_events_ics, "Events cache updated"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -231,89 +220,72 @@ def get_cached_events_ics(rt: Runtime, login):
 # ---------------------------------------------------------------------------
 
 
-def build_ics(rt: Runtime, login):
+def _lesson_event(lesson: Lesson, login: str, settings: Settings) -> ICalEvent:
+    ev = ICalEvent()
+    ev.add(
+        "uid", f"librus-{login}-{lesson.date_key}-{lesson.number}@{settings.uid_domain}"
+    )
+    summary = (
+        f"[Zastępstwo] {lesson.subject}" if lesson.substitution else lesson.subject
+    )
+    ev.add("summary", summary)
+    ev.add(
+        "dtstart",
+        datetime.strptime(
+            f"{lesson.date_key} {lesson.hour_from}", "%Y-%m-%d %H:%M"
+        ).replace(tzinfo=settings.tz),
+    )
+    ev.add(
+        "dtend",
+        datetime.strptime(
+            f"{lesson.date_key} {lesson.hour_to}", "%Y-%m-%d %H:%M"
+        ).replace(tzinfo=settings.tz),
+    )
+    if lesson.teacher:
+        ev.add("description", lesson.teacher)
+    return ev
+
+
+def _fetch_week(
+    api_token: str | None, week_str: str, week_offset: int, child_name: str
+) -> JsonObject | None:
+    """One week of the timetable, or None (logged) when the request or the response shape fails."""
+    try:
+        timetable: JsonObject = api_get(api_token, f"Timetables?weekStart={week_str}")[
+            "Timetable"
+        ]
+    except Exception as e:
+        log.warning(
+            f"Timetable week+{week_offset} failed for {child_name}: {e}",
+            exc_info=True,
+        )
+        return None
+    return timetable
+
+
+def build_ics(rt: Runtime, login: str) -> bytes:
     api_token = get_api_token(rt, login)
     child_name = rt.state.children[login].name
+    settings = rt.settings
 
     # Subject and teacher names are embedded directly in the timetable response
-    cal = Calendar()
-    cal.add("prodid", f"-//Librus Synergia//{child_name}//{rt.settings.uid_domain}//")
-    cal.add("version", "2.0")
-    cal.add("X-WR-CALNAME", f"Synergia - {child_name}")
-    cal.add("NAME", f"Synergia - {child_name}")
-    cal.add("X-WR-TIMEZONE", "Europe/Warsaw")
-    cal.add("CALSCALE", "GREGORIAN")
-    cal.add("METHOD", "PUBLISH")
+    cal = _new_calendar("Librus Synergia", "Synergia", child_name, settings.uid_domain)
 
-    today = datetime.now(rt.settings.tz).date()
+    today = datetime.now(settings.tz).date()
     monday = today - timedelta(days=today.weekday())
 
-    for week_offset in range(rt.settings.weeks_ahead):
+    for week_offset in range(settings.weeks_ahead):
         week_monday = monday + timedelta(weeks=week_offset)
         week_str = week_monday.strftime("%Y-%m-%d")
-        try:
-            timetable = api_get(api_token, f"Timetables?weekStart={week_str}")[
-                "Timetable"
-            ]
-        except Exception as e:
-            log.warning(
-                f"Timetable week+{week_offset} failed for {child_name}: {e}",
-                exc_info=True,
-            )
+        timetable = _fetch_week(api_token, week_str, week_offset, child_name)
+        if timetable is None:
             continue
+        for lesson in parse_timetable(timetable):
+            cal.add_component(_lesson_event(lesson, login, settings))
 
-        for date_str, day_slots in timetable.items():
-            for slot in day_slots:
-                for lesson in slot:
-                    if lesson.get("IsCanceled"):
-                        continue
-                    hour_from = lesson.get("HourFrom", "")
-                    hour_to = lesson.get("HourTo", "")
-                    if not hour_from or not hour_to:
-                        continue
-
-                    subj_name = (lesson.get("Subject") or {}).get("Name", "?")
-                    teacher_obj = lesson.get("Teacher") or {}
-                    teacher = f"{teacher_obj.get('FirstName', '')} {teacher_obj.get('LastName', '')}".strip()
-                    lesson_no = lesson.get("LessonNo", 0)
-
-                    ev = ICalEvent()
-                    ev.add(
-                        "uid",
-                        f"librus-{login}-{date_str}-{lesson_no}@{rt.settings.uid_domain}",
-                    )
-                    summary = (
-                        f"[Zastępstwo] {subj_name}"
-                        if lesson.get("IsSubstitutionClass")
-                        else subj_name
-                    )
-                    ev.add("summary", summary)
-                    ev.add(
-                        "dtstart",
-                        datetime.strptime(
-                            f"{date_str} {hour_from}", "%Y-%m-%d %H:%M"
-                        ).replace(tzinfo=rt.settings.tz),
-                    )
-                    ev.add(
-                        "dtend",
-                        datetime.strptime(
-                            f"{date_str} {hour_to}", "%Y-%m-%d %H:%M"
-                        ).replace(tzinfo=rt.settings.tz),
-                    )
-                    if teacher:
-                        ev.add("description", teacher)
-                    cal.add_component(ev)
-
-    return cal.to_ical()
+    ics: bytes = cal.to_ical()
+    return ics
 
 
-def get_cached_ics(rt: Runtime, login):
-    if login not in rt.state.caches:
-        rt.state.caches[login] = {"ics": None, "ts": 0.0}
-    cache = rt.state.caches[login]
-    now = rt.clock()
-    if cache["ics"] is None or (now - cache["ts"]) > rt.settings.cache_ttl:
-        cache["ics"] = build_ics(rt, login)
-        cache["ts"] = now
-        log.info(f"Cache updated for {rt.state.children[login].name}")
-    return cache["ics"]
+def get_cached_ics(rt: Runtime, login: str) -> bytes:
+    return _cached(rt, login, rt.state.caches, build_ics, "Cache updated")

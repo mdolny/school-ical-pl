@@ -119,8 +119,12 @@ The events calendar includes the following, each prefixed with a tag:
 
 `app.py` is a thin entry point (`gunicorn app:app`); the code is in `src/school_ical_pl/`:
 `config.py` (Settings from the environment, Librus constants), `portal.py` (portal login, tokens, child
-accounts, runtime state), `api.py` (API calls, lookup tables), `feeds.py` (the two iCalendar builders),
-`web/` (`create_app` factory and routes). Importing the package reads no environment and starts nothing.
+accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
+`models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(the two iCalendar builders, which consume the models), `web/` (`create_app` factory and routes).
+Importing the package reads no environment and starts nothing.
+
+Types are checked in CI with `mypy --strict src/school_ical_pl` (pinned in the `dev` group of `pyproject.toml`).
 
 ## License
 

@@ -1,70 +1,72 @@
 """Librus API side: authenticated GETs and the lookup tables (subjects, users, categories)."""
 
 import logging
+from collections.abc import Callable
 
 import requests
 
 from school_ical_pl.config import API_BASE, UA
+from school_ical_pl.models import JsonObject, Lookups
+from school_ical_pl.parse import parse_hw_categories, parse_subjects, parse_users
 from school_ical_pl.portal import Runtime, get_api_token
 
 log = logging.getLogger(__name__)
 
 
-def api_get(api_token, endpoint):
+def api_get(api_token: str | None, endpoint: str) -> JsonObject:
     resp = requests.get(
         f"{API_BASE}/{endpoint}",
         headers={"User-Agent": UA, "Authorization": f"Bearer {api_token}"},
         timeout=30,
     )
     resp.raise_for_status()
-    return resp.json()
+    data: JsonObject = resp.json()
+    return data
 
 
 LOOKUP_TTL = 4 * 3600  # refresh lookups every 4 hours
 
 
-def get_lookups(rt: Runtime, login):
+def _load_table(
+    api_token: str | None,
+    login: str,
+    endpoint: str,
+    label: str,
+    parse: Callable[[JsonObject], dict[int | None, str]],
+) -> dict[int | None, str] | None:
+    """One lookup table, or None (logged) when it cannot be loaded; the old table then stays."""
+    try:
+        table = parse(api_get(api_token, endpoint))
+        log.info(f"Loaded {len(table)} {label} for {login}")
+        return table
+    except Exception as e:
+        log.warning(f"Failed to load {endpoint} for {login}: {e}", exc_info=True)
+        return None
+
+
+def get_lookups(rt: Runtime, login: str) -> Lookups:
     api_token = get_api_token(rt, login)
     if login not in rt.state.lookups:
-        rt.state.lookups[login] = {
-            "subjects": {},
-            "users": {},
-            "hw_categories": {},
-            "ts": 0.0,
-        }
+        rt.state.lookups[login] = Lookups()
     lk = rt.state.lookups[login]
-    if rt.clock() - lk["ts"] > LOOKUP_TTL:
-        try:
-            subjects_data = api_get(api_token, "Subjects")
-            lk["subjects"] = {
-                s["Id"]: s.get("Name", "?") for s in subjects_data.get("Subjects", [])
-            }
-            log.info(f"Loaded {len(lk['subjects'])} subjects for {login}")
-        except Exception as e:
-            log.warning(f"Failed to load Subjects for {login}: {e}", exc_info=True)
+    if rt.clock() - lk.ts > LOOKUP_TTL:
+        subjects = _load_table(api_token, login, "Subjects", "subjects", parse_subjects)
+        if subjects is not None:
+            lk.subjects = subjects
 
-        try:
-            users_data = api_get(api_token, "Users")
-            lk["users"] = {
-                u["Id"]: f"{u.get('FirstName', '')} {u.get('LastName', '')}".strip()
-                for u in users_data.get("Users", [])
-            }
-            log.info(f"Loaded {len(lk['users'])} users for {login}")
-        except Exception as e:
-            log.warning(f"Failed to load Users for {login}: {e}", exc_info=True)
+        users = _load_table(api_token, login, "Users", "users", parse_users)
+        if users is not None:
+            lk.users = users
 
-        try:
-            cat_data = api_get(api_token, "HomeWorks/Categories")
-            lk["hw_categories"] = {
-                c["Id"]: c.get("Name", "?") for c in cat_data.get("Categories", [])
-            }
-            log.info(
-                f"Loaded {len(lk['hw_categories'])} homework categories for {login}"
-            )
-        except Exception as e:
-            log.warning(
-                f"Failed to load HomeWorks/Categories for {login}: {e}", exc_info=True
-            )
+        categories = _load_table(
+            api_token,
+            login,
+            "HomeWorks/Categories",
+            "homework categories",
+            parse_hw_categories,
+        )
+        if categories is not None:
+            lk.hw_categories = categories
 
-        lk["ts"] = rt.clock()
+        lk.ts = rt.clock()
     return lk

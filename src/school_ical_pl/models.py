@@ -1,0 +1,106 @@
+"""Typed models: what the rest of the code works with after the Librus JSON has been parsed.
+
+They are plain dataclasses with no behaviour beyond date-window checks. `parse.py` builds them.
+Values the API sends are not coerced (an id stays whatever the JSON had), so behaviour matches
+the code before the models existed.
+"""
+
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+
+@dataclass
+class Child:
+    """One child account. The API token is a secret, so it stays out of `repr`."""
+
+    name: str
+    api_token: str | None = field(default=None, repr=False)
+    api_token_ts: float = 0.0
+
+
+@dataclass(frozen=True)
+class Window:
+    """The days a feed covers: from two weeks ago up to `weeks_ahead` weeks from today."""
+
+    start: date
+    end: date
+
+    def contains(self, day: date) -> bool:
+        return self.start <= day <= self.end
+
+    def overlaps(self, first: date, last: date) -> bool:
+        return not (last < self.start or first > self.end)
+
+
+@dataclass(frozen=True)
+class Exam:
+    """A HomeWorks entry (exam, quiz, project, ...) with a date inside the window."""
+
+    id: int
+    day: date
+    content: str
+    category_id: int | None
+    subject_id: int | None
+    teacher_id: int | None
+    lesson_no: int | None
+    time_from: str
+
+
+@dataclass(frozen=True)
+class Meeting:
+    """A parent-teacher conference with a date inside the window."""
+
+    id: int
+    day: date
+    topic: str
+    time: str
+    teacher_id: int | None
+
+
+@dataclass(frozen=True)
+class FreeDay:
+    """A school free day (one or more days) that overlaps the window."""
+
+    id: int
+    date_from: date
+    date_to: date
+    name: str
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """One timetable lesson that is not cancelled and has start and end times.
+
+    `date_key` is the date string exactly as the API sent it: it goes into the UID unchanged.
+    """
+
+    date_key: str
+    hour_from: str
+    hour_to: str
+    subject: str
+    teacher: str
+    number: int
+    substitution: bool
+
+
+@dataclass
+class Lookups:
+    """Names behind the ids in the events feed. `ts` is the clock reading of the last refresh."""
+
+    # Keys are ids from the API; an item with no id looks up None, so None is a valid key here.
+    subjects: dict[int | None, str] = field(default_factory=dict)
+    users: dict[int | None, str] = field(default_factory=dict)
+    hw_categories: dict[int | None, str] = field(default_factory=dict)
+    ts: float = 0.0
+
+
+@dataclass
+class FeedCache:
+    """A built feed (`ics`) and the clock reading when it was built."""
+
+    ics: bytes | None = None
+    ts: float = 0.0
+
+
+JsonObject = dict[str, Any]

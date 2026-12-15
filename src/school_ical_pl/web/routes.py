@@ -4,8 +4,10 @@ import hmac
 import logging
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
+from flask.typing import ResponseReturnValue
 
 from school_ical_pl.feeds import get_cached_events_ics, get_cached_ics
+from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready, portal_auth
 
 log = logging.getLogger(__name__)
@@ -14,11 +16,18 @@ bp = Blueprint("school_ical_pl", __name__)
 
 
 def _runtime() -> Runtime:
-    return current_app.extensions["school_ical_pl"]
+    rt: Runtime = current_app.extensions["school_ical_pl"]
+    return rt
+
+
+def _cached_ics(caches: dict[str, FeedCache], login: str) -> bytes | None:
+    """The cached feed for `login`, or None when nothing (or only a failed build) is cached."""
+    cache = caches.get(login)
+    return cache.ics if cache else None
 
 
 @bp.before_app_request
-def _check_token():
+def _check_token() -> None:
     rt = _runtime()
     if not rt.settings.access_token:
         return  # token not configured, allow all (REQUIRE_AUTH=false only)
@@ -35,7 +44,7 @@ def _check_token():
 
 
 @bp.route("/")
-def index():
+def index() -> ResponseReturnValue:
     rt = _runtime()
     try:
         ensure_ready(rt)
@@ -58,7 +67,7 @@ def index():
 
 
 @bp.route("/<login>/calendar.ics")
-def serve_ics(login):
+def serve_ics(login: str) -> ResponseReturnValue:
     rt = _runtime()
     try:
         ensure_ready(rt)
@@ -79,7 +88,7 @@ def serve_ics(login):
             ics = get_cached_ics(rt, login)
         except Exception:
             log.exception(f"Calendar retry failed for {login}")
-            stale = (rt.state.caches.get(login) or {}).get("ics")
+            stale = _cached_ics(rt.state.caches, login)
             if stale:
                 log.warning(f"Serving stale cache for {login}")
                 return Response(stale, mimetype="text/calendar; charset=utf-8")
@@ -93,7 +102,7 @@ def serve_ics(login):
 
 
 @bp.route("/<login>/events.ics")
-def serve_events_ics(login):
+def serve_events_ics(login: str) -> ResponseReturnValue:
     rt = _runtime()
     try:
         ensure_ready(rt)
@@ -115,7 +124,7 @@ def serve_events_ics(login):
             ics = get_cached_events_ics(rt, login)
         except Exception:
             log.exception(f"Events retry failed for {login}")
-            stale = (rt.state.event_caches.get(login) or {}).get("ics")
+            stale = _cached_ics(rt.state.event_caches, login)
             if stale:
                 log.warning(f"Serving stale events cache for {login}")
                 return Response(stale, mimetype="text/calendar; charset=utf-8")
@@ -129,7 +138,7 @@ def serve_events_ics(login):
 
 
 @bp.route("/health")
-def health():
+def health() -> ResponseReturnValue:
     rt = _runtime()
     # Public health check — minimal info only.
     # Detailed diagnostics require a valid token.
@@ -146,13 +155,9 @@ def health():
                 "children": {
                     login: {
                         "name": c.name,
-                        "timetable_cached": (rt.state.caches.get(login) or {}).get(
-                            "ics"
-                        )
+                        "timetable_cached": _cached_ics(rt.state.caches, login)
                         is not None,
-                        "events_cached": (rt.state.event_caches.get(login) or {}).get(
-                            "ics"
-                        )
+                        "events_cached": _cached_ics(rt.state.event_caches, login)
                         is not None,
                     }
                     for login, c in rt.state.children.items()

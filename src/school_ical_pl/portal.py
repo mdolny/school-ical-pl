@@ -8,10 +8,9 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from school_ical_pl.config import (
     CLIENT_ID,
@@ -23,17 +22,9 @@ from school_ical_pl.config import (
     UA,
     Settings,
 )
+from school_ical_pl.models import Child, FeedCache, JsonObject, Lookups
 
 log = logging.getLogger(__name__)
-
-
-@dataclass
-class Child:
-    """One child account. The API token is a secret, so it stays out of `repr`."""
-
-    name: str
-    api_token: str | None = field(default=None, repr=False)
-    api_token_ts: float = 0.0
 
 
 @dataclass
@@ -44,11 +35,9 @@ class State:
     portal_refresh: str | None = field(default=None, repr=False)
     children: dict[str, Child] = field(default_factory=dict)
     # The caches and lookups hold feed text and names of people, so they stay out of `repr` too.
-    caches: dict[str, dict[str, Any]] = field(
-        default_factory=dict, repr=False
-    )  # {ics, ts}
-    event_caches: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
-    lookups: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+    caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
+    event_caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
+    lookups: dict[str, Lookups] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -60,31 +49,28 @@ class Runtime:
     state: State = field(default_factory=State, repr=False)
 
 
-def portal_auth(rt: Runtime):
-    session = requests.Session()
-    session.headers.update(
-        {
-            "User-Agent": UA,
-            "X-Requested-With": "pl.librus.librustv2",
-        }
-    )
-
-    # 1. Load the OAuth authorization page → get CSRF + hidden form fields
+def _login_form(session: requests.Session) -> tuple[str | None, dict[str, str]]:
+    """Step 1: load the OAuth authorization page; return the CSRF token and the hidden form fields."""
     resp = session.get(PORTAL_AUTHORIZE, allow_redirects=True, timeout=30)
     soup = BeautifulSoup(resp.text, "html.parser")
     csrf_meta = soup.find("meta", {"name": "csrf-token"})
-    csrf = csrf_meta["content"] if csrf_meta else None
+    csrf = str(csrf_meta["content"]) if isinstance(csrf_meta, Tag) else None
     hidden = {
-        inp["name"]: inp.get("value", "")
+        str(inp["name"]): str(inp.get("value", ""))
         for inp in soup.find_all("input", {"type": "hidden"})
         if inp.get("name")
     }
+    return csrf, hidden
 
-    # 2. POST credentials — disable auto-follow so we can catch the app:// redirect
+
+def _post_credentials(
+    rt: Runtime, session: requests.Session, csrf: str | None, hidden: dict[str, str]
+) -> requests.Response:
+    """Step 2: POST credentials; auto-follow is off so the app:// redirect can be caught."""
     login_hdrs = {"Referer": PORTAL_AUTHORIZE}
     if csrf:
         login_hdrs["X-CSRF-TOKEN"] = csrf
-    resp = session.post(
+    return session.post(
         PORTAL_LOGIN,
         data={
             "email": rt.settings.librus_email,
@@ -96,7 +82,9 @@ def portal_auth(rt: Runtime):
         timeout=30,
     )
 
-    # 3. Manually follow HTTP/HTTPS redirects until we hit app://librus?code=...
+
+def _follow_to_auth_code(session: requests.Session, resp: requests.Response) -> str:
+    """Step 3: follow HTTP/HTTPS redirects by hand until app://librus?code=... shows up."""
     auth_code = None
     for _ in range(10):
         loc = resp.headers.get("Location", "")
@@ -114,8 +102,11 @@ def portal_auth(rt: Runtime):
         raise RuntimeError(
             f"OAuth code not found in redirect chain. Last location: {resp.headers.get('Location', 'none')}"
         )
+    return auth_code
 
-    # 4. Exchange code for access + refresh tokens
+
+def _exchange_code(session: requests.Session, auth_code: str) -> JsonObject:
+    """Step 4: exchange the code for access and refresh tokens."""
     token_resp = session.post(
         PORTAL_TOKEN_URL,
         data={
@@ -127,13 +118,29 @@ def portal_auth(rt: Runtime):
         timeout=30,
     )
     token_resp.raise_for_status()
-    t = token_resp.json()
+    tokens: JsonObject = token_resp.json()
+    return tokens
+
+
+def portal_auth(rt: Runtime) -> None:
+    session = requests.Session()
+    session.headers.update(
+        {
+            "User-Agent": UA,
+            "X-Requested-With": "pl.librus.librustv2",
+        }
+    )
+
+    csrf, hidden = _login_form(session)
+    resp = _post_credentials(rt, session, csrf, hidden)
+    auth_code = _follow_to_auth_code(session, resp)
+    t = _exchange_code(session, auth_code)
     rt.state.portal_token = t["access_token"]
     rt.state.portal_refresh = t["refresh_token"]
     log.info("Portal authentication successful")
 
 
-def portal_refresh(rt: Runtime):
+def portal_refresh(rt: Runtime) -> None:
     resp = requests.post(
         PORTAL_TOKEN_URL,
         data={
@@ -145,14 +152,14 @@ def portal_refresh(rt: Runtime):
         timeout=30,
     )
     resp.raise_for_status()
-    t = resp.json()
+    t: JsonObject = resp.json()
     rt.state.portal_token = t["access_token"]
     rt.state.portal_refresh = t["refresh_token"]
     log.info("Portal token refreshed")
 
 
-def portal_get(rt: Runtime, path):
-    def _get():
+def portal_get(rt: Runtime, path: str) -> JsonObject:
+    def _get() -> requests.Response:
         return requests.get(
             PORTAL_API + path,
             headers={
@@ -167,10 +174,11 @@ def portal_get(rt: Runtime, path):
         portal_refresh(rt)
         resp = _get()
     resp.raise_for_status()
-    return resp.json()
+    data: JsonObject = resp.json()
+    return data
 
 
-def load_children(rt: Runtime):
+def load_children(rt: Runtime) -> None:
     data = portal_get(rt, "/v3/SynergiaAccounts")
     rt.state.children = {}
     for acct in data.get("accounts", []):
@@ -180,7 +188,7 @@ def load_children(rt: Runtime):
     log.info(f"Found {len(names)} child account(s): {names}")
 
 
-def get_api_token(rt: Runtime, login):
+def get_api_token(rt: Runtime, login: str) -> str | None:
     child = rt.state.children[login]
     if rt.clock() - child.api_token_ts > 5 * 3600:  # refresh every 5h
         data = portal_get(rt, f"/v3/SynergiaAccounts/fresh/{login}")
@@ -190,7 +198,7 @@ def get_api_token(rt: Runtime, login):
     return child.api_token
 
 
-def ensure_ready(rt: Runtime):
+def ensure_ready(rt: Runtime) -> None:
     if not rt.state.portal_token:
         portal_auth(rt)
     if not rt.state.children:

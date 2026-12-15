@@ -1,0 +1,139 @@
+"""JSON from the Librus API to models.
+
+Each function mirrors, step for step, what the feed builders used to do with the raw dicts: the same
+defaults, the same items skipped (no date, unparsable date, outside the window), and no coercion.
+A malformed item that used to raise still raises here; handling that is a later task.
+"""
+
+from collections.abc import Iterable
+from datetime import date, datetime
+from typing import Any
+
+from school_ical_pl.models import (
+    Exam,
+    FreeDay,
+    JsonObject,
+    Lesson,
+    Meeting,
+    Window,
+)
+
+DATE_FORMAT = "%Y-%m-%d"
+
+
+def parse_day(value: Any) -> date | None:
+    """A `YYYY-MM-DD` string as a date, or None when it does not parse (other types still raise)."""
+    try:
+        return datetime.strptime(value, DATE_FORMAT).date()
+    except ValueError:
+        return None
+
+
+def parse_exams(items: Iterable[JsonObject], window: Window) -> list[Exam]:
+    exams: list[Exam] = []
+    for hw in items:
+        raw_date = hw.get("Date", "")
+        if not raw_date:
+            continue
+        day = parse_day(raw_date)
+        if day is None or not window.contains(day):
+            continue
+        exams.append(
+            Exam(
+                id=hw.get("Id", 0),
+                day=day,
+                content=hw.get("Content", "").strip(),
+                category_id=(hw.get("Category") or {}).get("Id"),
+                subject_id=(hw.get("Subject") or {}).get("Id"),
+                teacher_id=(hw.get("CreatedBy") or {}).get("Id"),
+                lesson_no=hw.get("LessonNo"),
+                time_from=hw.get("TimeFrom", ""),
+            )
+        )
+    return exams
+
+
+def parse_meetings(items: Iterable[JsonObject], window: Window) -> list[Meeting]:
+    meetings: list[Meeting] = []
+    for ptc in items:
+        raw_date = ptc.get("Date", "")
+        if not raw_date:
+            continue
+        day = parse_day(raw_date)
+        if day is None or not window.contains(day):
+            continue
+        meetings.append(
+            Meeting(
+                id=ptc.get("Id", 0),
+                day=day,
+                topic=ptc.get("Topic", "Zebranie z rodzicami"),
+                time=ptc.get("Time", ""),
+                teacher_id=(ptc.get("Teacher") or {}).get("Id"),
+            )
+        )
+    return meetings
+
+
+def parse_free_days(items: Iterable[JsonObject], window: Window) -> list[FreeDay]:
+    free_days: list[FreeDay] = []
+    for fd in items:
+        raw_from = fd.get("DateFrom", "")
+        raw_to = fd.get("DateTo", raw_from)
+        name = fd.get("Name", "Dzień wolny")
+        free_id = fd.get("Id", 0)
+        if not raw_from:
+            continue
+        date_from = parse_day(raw_from)
+        if date_from is None:
+            continue
+        date_to = parse_day(raw_to)
+        if date_to is None or not window.overlaps(date_from, date_to):
+            continue
+        free_days.append(
+            FreeDay(id=free_id, date_from=date_from, date_to=date_to, name=name)
+        )
+    return free_days
+
+
+def parse_timetable(timetable: JsonObject) -> list[Lesson]:
+    """The lessons of one week: not cancelled, with both times set."""
+    lessons: list[Lesson] = []
+    for date_key, day_slots in timetable.items():
+        for slot in day_slots:
+            for lesson in slot:
+                if lesson.get("IsCanceled"):
+                    continue
+                hour_from = lesson.get("HourFrom", "")
+                hour_to = lesson.get("HourTo", "")
+                if not hour_from or not hour_to:
+                    continue
+                teacher_obj = lesson.get("Teacher") or {}
+                lessons.append(
+                    Lesson(
+                        date_key=date_key,
+                        hour_from=hour_from,
+                        hour_to=hour_to,
+                        subject=(lesson.get("Subject") or {}).get("Name", "?"),
+                        teacher=(
+                            f"{teacher_obj.get('FirstName', '')} {teacher_obj.get('LastName', '')}"
+                        ).strip(),
+                        number=lesson.get("LessonNo", 0),
+                        substitution=bool(lesson.get("IsSubstitutionClass")),
+                    )
+                )
+    return lessons
+
+
+def parse_subjects(data: JsonObject) -> dict[int | None, str]:
+    return {s["Id"]: s.get("Name", "?") for s in data.get("Subjects", [])}
+
+
+def parse_users(data: JsonObject) -> dict[int | None, str]:
+    return {
+        u["Id"]: f"{u.get('FirstName', '')} {u.get('LastName', '')}".strip()
+        for u in data.get("Users", [])
+    }
+
+
+def parse_hw_categories(data: JsonObject) -> dict[int | None, str]:
+    return {c["Id"]: c.get("Name", "?") for c in data.get("Categories", [])}
