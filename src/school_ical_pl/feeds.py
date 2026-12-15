@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 def build_events_ics(rt: Runtime, login):
     api_token = get_api_token(rt, login)
-    child_name = rt.state["children"][login]["name"]
+    child_name = rt.state.children[login].name
     lookups = get_lookups(rt, login)
 
     cal = Calendar()
@@ -215,14 +215,14 @@ def build_events_ics(rt: Runtime, login):
 
 
 def get_cached_events_ics(rt: Runtime, login):
-    if login not in rt.state["event_caches"]:
-        rt.state["event_caches"][login] = {"ics": None, "ts": 0.0}
-    cache = rt.state["event_caches"][login]
+    if login not in rt.state.event_caches:
+        rt.state.event_caches[login] = {"ics": None, "ts": 0.0}
+    cache = rt.state.event_caches[login]
     now = rt.clock()
     if cache["ics"] is None or (now - cache["ts"]) > rt.settings.cache_ttl:
         cache["ics"] = build_events_ics(rt, login)
         cache["ts"] = now
-        log.info(f"Events cache updated for {rt.state['children'][login]['name']}")
+        log.info(f"Events cache updated for {rt.state.children[login].name}")
     return cache["ics"]
 
 
@@ -233,7 +233,7 @@ def get_cached_events_ics(rt: Runtime, login):
 
 def build_ics(rt: Runtime, login):
     api_token = get_api_token(rt, login)
-    child_name = rt.state["children"][login]["name"]
+    child_name = rt.state.children[login].name
 
     # Subject and teacher names are embedded directly in the timetable response
     cal = Calendar()
@@ -308,12 +308,12 @@ def build_ics(rt: Runtime, login):
 
 
 def get_cached_ics(rt: Runtime, login):
-    if login not in rt.state["caches"]:
-        rt.state["caches"][login] = {"ics": None, "ts": 0.0}
-    cache = rt.state["caches"][login]
+    if login not in rt.state.caches:
+        rt.state.caches[login] = {"ics": None, "ts": 0.0}
+    cache = rt.state.caches[login]
     now = rt.clock()
     if cache["ics"] is None or (now - cache["ts"]) > rt.settings.cache_ttl:
         cache["ics"] = build_ics(rt, login)
         cache["ts"] = now
-        log.info(f"Cache updated for {rt.state['children'][login]['name']}")
+        log.info(f"Cache updated for {rt.state.children[login].name}")
     return cache["ics"]

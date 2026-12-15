@@ -47,11 +47,11 @@ def index():
         {
             "calendars": {
                 login: {
-                    "name": c["name"],
+                    "name": c.name,
                     "timetable_url": f"/{login}/calendar.ics{qs}",
                     "events_url": f"/{login}/events.ics{qs}",
                 }
-                for login, c in rt.state["children"].items()
+                for login, c in rt.state.children.items()
             }
         }
     )
@@ -66,7 +66,7 @@ def serve_ics(login):
         log.exception("Auth error")
         return Response("Service temporarily unavailable", status=503)
 
-    if login not in rt.state["children"]:
+    if login not in rt.state.children:
         return Response("Not found", status=404)
 
     try:
@@ -75,11 +75,11 @@ def serve_ics(login):
         log.exception(f"Calendar build failed for {login}")
         try:  # re-auth once and retry
             portal_auth(rt)
-            rt.state["caches"].pop(login, None)
+            rt.state.caches.pop(login, None)
             ics = get_cached_ics(rt, login)
         except Exception:
             log.exception(f"Calendar retry failed for {login}")
-            stale = (rt.state["caches"].get(login) or {}).get("ics")
+            stale = (rt.state.caches.get(login) or {}).get("ics")
             if stale:
                 log.warning(f"Serving stale cache for {login}")
                 return Response(stale, mimetype="text/calendar; charset=utf-8")
@@ -101,7 +101,7 @@ def serve_events_ics(login):
         log.exception("Auth error")
         return Response("Service temporarily unavailable", status=503)
 
-    if login not in rt.state["children"]:
+    if login not in rt.state.children:
         return Response("Not found", status=404)
 
     try:
@@ -110,12 +110,12 @@ def serve_events_ics(login):
         log.exception(f"Events calendar build failed for {login}")
         try:  # re-auth once and retry
             portal_auth(rt)
-            rt.state["event_caches"].pop(login, None)
-            rt.state["lookups"].pop(login, None)
+            rt.state.event_caches.pop(login, None)
+            rt.state.lookups.pop(login, None)
             ics = get_cached_events_ics(rt, login)
         except Exception:
             log.exception(f"Events retry failed for {login}")
-            stale = (rt.state["event_caches"].get(login) or {}).get("ics")
+            stale = (rt.state.event_caches.get(login) or {}).get("ics")
             if stale:
                 log.warning(f"Serving stale events cache for {login}")
                 return Response(stale, mimetype="text/calendar; charset=utf-8")
@@ -142,20 +142,20 @@ def health():
         return jsonify(
             {
                 "status": "ok",
-                "upstream_auth": rt.state["portal_token"] is not None,
+                "upstream_auth": rt.state.portal_token is not None,
                 "children": {
                     login: {
-                        "name": c["name"],
-                        "timetable_cached": (rt.state["caches"].get(login) or {}).get(
+                        "name": c.name,
+                        "timetable_cached": (rt.state.caches.get(login) or {}).get(
                             "ics"
                         )
                         is not None,
-                        "events_cached": (
-                            rt.state["event_caches"].get(login) or {}
-                        ).get("ics")
+                        "events_cached": (rt.state.event_caches.get(login) or {}).get(
+                            "ics"
+                        )
                         is not None,
                     }
-                    for login, c in rt.state["children"].items()
+                    for login, c in rt.state.children.items()
                 },
             }
         )

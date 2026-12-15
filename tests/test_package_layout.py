@@ -151,6 +151,32 @@ def test_warm_up_logs_in_and_loads_the_children_before_the_first_request(librus)
     assert librus.calls_to("SynergiaAccounts/fresh") == 0  # no API token is fetched yet
 
 
+def test_repr_of_the_runtime_and_its_state_holds_no_token_or_password(
+    librus, frozen_time
+):
+    from conftest import fixture_json
+
+    app = create_app(TEST_SETTINGS)
+    librus.add_all()
+    app.test_client().get(
+        auth(f"/{LOGIN}/calendar.ics")
+    )  # a cold start fills every token
+    rt = app.extensions["school_ical_pl"]
+    secrets = {
+        fixture_json("portal/token.json")["access_token"],
+        fixture_json("portal/token.json")["refresh_token"],
+        fixture_json(f"portal/fresh_{LOGIN}.json")["accessToken"],
+        TEST_SETTINGS.librus_pass,
+        TEST_SETTINGS.access_token,
+    }
+    assert (
+        rt.state.portal_token and rt.state.children[LOGIN].api_token
+    )  # they were really stored
+
+    for text in (repr(rt), repr(rt.state), repr(rt.state.children[LOGIN])):
+        assert not any(secret in text for secret in secrets)
+
+
 # --- No import-time side effects ------------------------------------------------------------------
 
 _IMPORT_PROBE = """

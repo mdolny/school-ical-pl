@@ -27,15 +27,28 @@ from school_ical_pl.config import (
 log = logging.getLogger(__name__)
 
 
-def new_state() -> dict[str, Any]:
-    return {
-        "portal_token": None,
-        "portal_refresh": None,
-        "children": {},  # login -> {name, api_token, api_token_ts}
-        "caches": {},  # login -> {ics, ts}
-        "event_caches": {},  # login -> {ics, ts}
-        "lookups": {},  # login -> {subjects, users, hw_categories, ts}
-    }
+@dataclass
+class Child:
+    """One child account. The API token is a secret, so it stays out of `repr`."""
+
+    name: str
+    api_token: str | None = field(default=None, repr=False)
+    api_token_ts: float = 0.0
+
+
+@dataclass
+class State:
+    """Mutable runtime state. Secrets are kept out of `repr` so they cannot reach a log by accident."""
+
+    portal_token: str | None = field(default=None, repr=False)
+    portal_refresh: str | None = field(default=None, repr=False)
+    children: dict[str, Child] = field(default_factory=dict)
+    # The caches and lookups hold feed text and names of people, so they stay out of `repr` too.
+    caches: dict[str, dict[str, Any]] = field(
+        default_factory=dict, repr=False
+    )  # {ics, ts}
+    event_caches: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
+    lookups: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -44,7 +57,7 @@ class Runtime:
 
     settings: Settings
     clock: Callable[[], float] = time.monotonic
-    state: dict[str, Any] = field(default_factory=new_state)
+    state: State = field(default_factory=State, repr=False)
 
 
 def portal_auth(rt: Runtime):
@@ -115,8 +128,8 @@ def portal_auth(rt: Runtime):
     )
     token_resp.raise_for_status()
     t = token_resp.json()
-    rt.state["portal_token"] = t["access_token"]
-    rt.state["portal_refresh"] = t["refresh_token"]
+    rt.state.portal_token = t["access_token"]
+    rt.state.portal_refresh = t["refresh_token"]
     log.info("Portal authentication successful")
 
 
@@ -126,15 +139,15 @@ def portal_refresh(rt: Runtime):
         data={
             "client_id": CLIENT_ID,
             "grant_type": "refresh_token",
-            "refresh_token": rt.state["portal_refresh"],
+            "refresh_token": rt.state.portal_refresh,
         },
         headers={"User-Agent": UA},
         timeout=30,
     )
     resp.raise_for_status()
     t = resp.json()
-    rt.state["portal_token"] = t["access_token"]
-    rt.state["portal_refresh"] = t["refresh_token"]
+    rt.state.portal_token = t["access_token"]
+    rt.state.portal_refresh = t["refresh_token"]
     log.info("Portal token refreshed")
 
 
@@ -144,7 +157,7 @@ def portal_get(rt: Runtime, path):
             PORTAL_API + path,
             headers={
                 "User-Agent": UA,
-                "Authorization": f"Bearer {rt.state['portal_token']}",
+                "Authorization": f"Bearer {rt.state.portal_token}",
             },
             timeout=30,
         )
@@ -159,30 +172,26 @@ def portal_get(rt: Runtime, path):
 
 def load_children(rt: Runtime):
     data = portal_get(rt, "/v3/SynergiaAccounts")
-    rt.state["children"] = {}
+    rt.state.children = {}
     for acct in data.get("accounts", []):
         login = acct["login"]
-        rt.state["children"][login] = {
-            "name": acct["studentName"],
-            "api_token": None,
-            "api_token_ts": 0.0,
-        }
-    names = [c["name"] for c in rt.state["children"].values()]
+        rt.state.children[login] = Child(name=acct["studentName"])
+    names = [c.name for c in rt.state.children.values()]
     log.info(f"Found {len(names)} child account(s): {names}")
 
 
 def get_api_token(rt: Runtime, login):
-    child = rt.state["children"][login]
-    if rt.clock() - child["api_token_ts"] > 5 * 3600:  # refresh every 5h
+    child = rt.state.children[login]
+    if rt.clock() - child.api_token_ts > 5 * 3600:  # refresh every 5h
         data = portal_get(rt, f"/v3/SynergiaAccounts/fresh/{login}")
-        child["api_token"] = data["accessToken"]
-        child["api_token_ts"] = rt.clock()
-        log.info(f"API token refreshed for {child['name']}")
-    return child["api_token"]
+        child.api_token = data["accessToken"]
+        child.api_token_ts = rt.clock()
+        log.info(f"API token refreshed for {child.name}")
+    return child.api_token
 
 
 def ensure_ready(rt: Runtime):
-    if not rt.state["portal_token"]:
+    if not rt.state.portal_token:
         portal_auth(rt)
-    if not rt.state["children"]:
+    if not rt.state.children:
         load_children(rt)

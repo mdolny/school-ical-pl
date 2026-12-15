@@ -25,14 +25,14 @@ LOOKUP_TTL = 4 * 3600  # refresh lookups every 4 hours
 
 def get_lookups(rt: Runtime, login):
     api_token = get_api_token(rt, login)
-    if login not in rt.state["lookups"]:
-        rt.state["lookups"][login] = {
+    if login not in rt.state.lookups:
+        rt.state.lookups[login] = {
             "subjects": {},
             "users": {},
             "hw_categories": {},
             "ts": 0.0,
         }
-    lk = rt.state["lookups"][login]
+    lk = rt.state.lookups[login]
     if rt.clock() - lk["ts"] > LOOKUP_TTL:
         try:
             subjects_data = api_get(api_token, "Subjects")

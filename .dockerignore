@@ -18,3 +18,8 @@ docker-compose.yml
 .dockerignore
 .gitignore
 .claude
+.venv
+.pytest_cache
+.coverage
+tests
+docs
