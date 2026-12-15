@@ -1,0 +1,16 @@
+{
+  "Categories": [
+    {
+      "Id": 301,
+      "Name": "Sprawdzian"
+    },
+    {
+      "Id": 302,
+      "Name": "Kartkówka"
+    },
+    {
+      "Id": 303,
+      "Name": "Praca domowa"
+    }
+  ]
+}

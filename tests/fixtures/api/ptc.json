@@ -1,0 +1,24 @@
+{
+  "ParentTeacherConferences": [
+    {
+      "Id": 6001,
+      "Date": "2026-03-18",
+      "Topic": "Zebranie klasowe",
+      "Time": "17:30:00",
+      "Teacher": {
+        "Id": 201
+      }
+    },
+    {
+      "Id": 6002,
+      "Date": "2026-03-20",
+      "Time": "00:00:00"
+    },
+    {
+      "Id": 6003,
+      "Date": "2026-06-01",
+      "Topic": "Za daleko",
+      "Time": "17:00:00"
+    }
+  ]
+}

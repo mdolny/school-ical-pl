@@ -1,0 +1,16 @@
+{
+  "Subjects": [
+    {
+      "Id": 101,
+      "Name": "Matematyka"
+    },
+    {
+      "Id": 102,
+      "Name": "Język polski"
+    },
+    {
+      "Id": 103,
+      "Name": "Biologia"
+    }
+  ]
+}

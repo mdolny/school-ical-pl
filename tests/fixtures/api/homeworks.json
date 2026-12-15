@@ -1,0 +1,118 @@
+{
+  "HomeWorks": [
+    {
+      "Id": 5001,
+      "Date": "2026-03-10",
+      "Content": "Ułamki zwykłe",
+      "Category": {
+        "Id": 301
+      },
+      "Subject": {
+        "Id": 101
+      },
+      "CreatedBy": {
+        "Id": 201
+      },
+      "LessonNo": 3,
+      "TimeFrom": "09:15"
+    },
+    {
+      "Id": 5002,
+      "Date": "2026-03-12",
+      "Content": "Lektura: fragment księgi pierwszej",
+      "Category": {
+        "Id": 302
+      },
+      "Subject": {
+        "Id": 102
+      },
+      "CreatedBy": {
+        "Id": 202
+      },
+      "LessonNo": null
+    },
+    {
+      "Id": 5003,
+      "Date": "2026-03-13",
+      "Content": "",
+      "Category": {
+        "Id": 999
+      },
+      "TimeFrom": "not-a-time"
+    },
+    {
+      "Id": 5004,
+      "Date": "2026-02-01",
+      "Content": "Za stare",
+      "Category": {
+        "Id": 301
+      },
+      "Subject": {
+        "Id": 101
+      }
+    },
+    {
+      "Id": 5005,
+      "Date": "2026-05-01",
+      "Content": "Za daleko",
+      "Category": {
+        "Id": 301
+      },
+      "Subject": {
+        "Id": 101
+      }
+    },
+    {
+      "Id": 5006,
+      "Date": "",
+      "Content": "Brak daty",
+      "Category": {
+        "Id": 301
+      }
+    },
+    {
+      "Id": 5007,
+      "Date": "not-a-date",
+      "Content": "Zła data",
+      "Category": {
+        "Id": 301
+      }
+    },
+    {
+      "Id": 5008,
+      "Date": "2026-02-18",
+      "Content": "Granica dolna",
+      "Category": {
+        "Id": 303
+      },
+      "Subject": {
+        "Id": 103
+      },
+      "CreatedBy": {
+        "Id": 203
+      }
+    },
+    {
+      "Id": 5009,
+      "Date": "2026-04-01",
+      "Content": "Granica górna",
+      "Category": {
+        "Id": 303
+      },
+      "Subject": {
+        "Id": 103
+      }
+    },
+    {
+      "Id": 5010,
+      "Date": "2026-04-02",
+      "Content": "Tuż za granicą",
+      "Category": {
+        "Id": 303
+      },
+      "Subject": {
+        "Id": 103
+      }
+    }
+  ]
+}

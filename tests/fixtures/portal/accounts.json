@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    {
+      "login": "7000101",
+      "studentName": "Ala Testowa"
+    },
+    {
+      "login": "7000102",
+      "studentName": "Bartek Przykładowy"
+    }
+  ]
+}

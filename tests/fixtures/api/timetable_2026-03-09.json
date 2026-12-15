@@ -1,0 +1,38 @@
+{
+  "Timetable": {
+    "2026-03-09": [
+      [
+        {
+          "LessonNo": 1,
+          "HourFrom": "08:00",
+          "HourTo": "08:45",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Matematyka"
+          },
+          "Teacher": {
+            "FirstName": "Zofia",
+            "LastName": "Wzorcowa"
+          }
+        }
+      ]
+    ],
+    "2026-03-13": [
+      [
+        {
+          "LessonNo": 4,
+          "HourFrom": "11:45",
+          "HourTo": "12:30",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Język polski"
+          },
+          "Teacher": {
+            "FirstName": "Jan",
+            "LastName": "Przykładowy"
+          }
+        }
+      ]
+    ]
+  }
+}

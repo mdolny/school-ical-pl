@@ -1,0 +1,19 @@
+{
+  "Users": [
+    {
+      "Id": 201,
+      "FirstName": "Zofia",
+      "LastName": "Wzorcowa"
+    },
+    {
+      "Id": 202,
+      "FirstName": "Jan",
+      "LastName": "Przykładowy"
+    },
+    {
+      "Id": 203,
+      "FirstName": "Ewa",
+      "LastName": "Fikcyjna"
+    }
+  ]
+}

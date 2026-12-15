@@ -1,0 +1,76 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Librus Synergia Events//Ala Testowa//school-ical-pl.invalid//
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+NAME:Synergia Wydarzenia - Ala Testowa
+X-WR-CALNAME:Synergia Wydarzenia - Ala Testowa
+X-WR-TIMEZONE:Europe/Warsaw
+BEGIN:VEVENT
+SUMMARY:[Sprawdzian] Matematyka - Ułamki zwykłe
+DTSTART;TZID=Europe/Warsaw:20260310T091500
+DTEND;TZID=Europe/Warsaw:20260310T100000
+UID:librus-event-7000101-5001@school-ical-pl.invalid
+DESCRIPTION:Ułamki zwykłe\nNauczyciel: Zofia Wzorcowa\nTyp: Sprawdzian\n
+ Lekcja nr: 3
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Kartkówka] Język polski - Lektura: fragment księgi pierwszej
+DTSTART;VALUE=DATE:20260312
+UID:librus-event-7000101-5002@school-ical-pl.invalid
+DESCRIPTION:Lektura: fragment księgi pierwszej\nNauczyciel: Jan Przykład
+ owy\nTyp: Kartkówka
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Wydarzenie]
+DTSTART;VALUE=DATE:20260313
+UID:librus-event-7000101-5003@school-ical-pl.invalid
+DESCRIPTION:Typ: Wydarzenie
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Praca domowa] Biologia - Granica dolna
+DTSTART;VALUE=DATE:20260218
+UID:librus-event-7000101-5008@school-ical-pl.invalid
+DESCRIPTION:Granica dolna\nNauczyciel: Ewa Fikcyjna\nTyp: Praca domowa
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Praca domowa] Biologia - Granica górna
+DTSTART;VALUE=DATE:20260401
+UID:librus-event-7000101-5009@school-ical-pl.invalid
+DESCRIPTION:Granica górna\nTyp: Praca domowa
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Zebranie] Zebranie klasowe
+DTSTART;TZID=Europe/Warsaw:20260318T173000
+DTEND;TZID=Europe/Warsaw:20260318T183000
+UID:librus-ptc-7000101-6001@school-ical-pl.invalid
+DESCRIPTION:Zebranie klasowe\nNauczyciel: Zofia Wzorcowa
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Zebranie] Zebranie z rodzicami
+DTSTART;VALUE=DATE:20260320
+UID:librus-ptc-7000101-6002@school-ical-pl.invalid
+DESCRIPTION:Zebranie z rodzicami
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Wolne] Dni wolne testowe
+DTSTART;VALUE=DATE:20260325
+DTEND;VALUE=DATE:20260328
+UID:librus-freeday-7000101-7001@school-ical-pl.invalid
+DESCRIPTION:Dni wolne testowe
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Wolne] Nachodzi na okno
+DTSTART;VALUE=DATE:20260216
+DTEND;VALUE=DATE:20260220
+UID:librus-freeday-7000101-7004@school-ical-pl.invalid
+DESCRIPTION:Nachodzi na okno
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Wolne] Dzień wolny
+DTSTART;VALUE=DATE:20260330
+DTEND;VALUE=DATE:20260331
+UID:librus-freeday-7000101-7005@school-ical-pl.invalid
+DESCRIPTION:Dzień wolny
+END:VEVENT
+END:VCALENDAR

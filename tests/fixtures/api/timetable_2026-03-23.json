@@ -1,0 +1,21 @@
+{
+  "Timetable": {
+    "2026-03-24": [
+      [
+        {
+          "LessonNo": 2,
+          "HourFrom": "08:55",
+          "HourTo": "09:40",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Biologia"
+          },
+          "Teacher": {
+            "FirstName": "Ewa",
+            "LastName": "Fikcyjna"
+          }
+        }
+      ]
+    ]
+  }
+}

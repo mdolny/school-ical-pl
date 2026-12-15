@@ -1,0 +1,121 @@
+{
+  "Timetable": {
+    "2026-03-02": [
+      [
+        {
+          "LessonNo": 1,
+          "HourFrom": "08:00",
+          "HourTo": "08:45",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Matematyka"
+          },
+          "Teacher": {
+            "FirstName": "Zofia",
+            "LastName": "Wzorcowa"
+          }
+        }
+      ],
+      [
+        {
+          "LessonNo": 2,
+          "HourFrom": "08:55",
+          "HourTo": "09:40",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Język polski"
+          },
+          "Teacher": {
+            "FirstName": "Jan",
+            "LastName": "Przykładowy"
+          }
+        }
+      ],
+      [
+        {
+          "LessonNo": 3,
+          "HourFrom": "09:50",
+          "HourTo": "10:35",
+          "IsCanceled": true,
+          "Subject": {
+            "Name": "Biologia"
+          },
+          "Teacher": {
+            "FirstName": "Ewa",
+            "LastName": "Fikcyjna"
+          }
+        }
+      ],
+      [],
+      [
+        {
+          "LessonNo": 5,
+          "HourFrom": "",
+          "HourTo": "12:25",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Brak godziny"
+          },
+          "Teacher": {
+            "FirstName": "Jan",
+            "LastName": "Przykładowy"
+          }
+        }
+      ]
+    ],
+    "2026-03-04": [
+      [
+        {
+          "LessonNo": 1,
+          "HourFrom": "08:00",
+          "HourTo": "08:45",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Biologia"
+          },
+          "Teacher": {
+            "FirstName": "Ewa",
+            "LastName": "Fikcyjna"
+          },
+          "IsSubstitutionClass": true
+        }
+      ],
+      [
+        {
+          "LessonNo": 2,
+          "HourFrom": "08:55",
+          "HourTo": "09:40",
+          "IsCanceled": false
+        }
+      ],
+      [
+        {
+          "LessonNo": 3,
+          "HourFrom": "09:50",
+          "HourTo": "10:35",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Język angielski (grupa A)"
+          },
+          "Teacher": {
+            "FirstName": "Jan",
+            "LastName": "Przykładowy"
+          }
+        },
+        {
+          "LessonNo": 3,
+          "HourFrom": "09:50",
+          "HourTo": "10:35",
+          "IsCanceled": false,
+          "Subject": {
+            "Name": "Język niemiecki (grupa B)"
+          },
+          "Teacher": {
+            "FirstName": "Ewa",
+            "LastName": "Fikcyjna"
+          }
+        }
+      ]
+    ]
+  }
+}

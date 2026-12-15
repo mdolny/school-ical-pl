@@ -1,0 +1,32 @@
+{
+  "SchoolFreeDays": [
+    {
+      "Id": 7001,
+      "DateFrom": "2026-03-25",
+      "DateTo": "2026-03-27",
+      "Name": "Dni wolne testowe"
+    },
+    {
+      "Id": 7002,
+      "DateFrom": "2026-04-03",
+      "DateTo": "2026-04-10",
+      "Name": "Za daleko"
+    },
+    {
+      "Id": 7003,
+      "DateFrom": "2026-02-10",
+      "DateTo": "2026-02-17",
+      "Name": "Za wcześnie"
+    },
+    {
+      "Id": 7004,
+      "DateFrom": "2026-02-16",
+      "DateTo": "2026-02-19",
+      "Name": "Nachodzi na okno"
+    },
+    {
+      "Id": 7005,
+      "DateFrom": "2026-03-30"
+    }
+  ]
+}

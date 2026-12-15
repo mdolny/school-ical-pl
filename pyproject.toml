@@ -1,0 +1,28 @@
+# Tooling and test configuration. The runtime dependencies stay in requirements.txt
+# (the Docker image installs only that file); the app itself is not an installable package yet.
+[project]
+name = "school-ical-pl"
+version = "0.0.0"
+requires-python = ">=3.12"
+
+[dependency-groups]
+# Keep these pins identical to the "Install test tools" step in .github/workflows/ci.yml.
+dev = [
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "responses==0.26.3",
+  "time-machine==3.6.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_lines = ["pragma: no cover", 'if __name__ == "__main__":']

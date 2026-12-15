@@ -255,7 +255,9 @@ def _get_lookups(login):
                 f"Loaded {len(lk['hw_categories'])} homework categories for {login}"
             )
         except Exception as e:
-            log.warning(f"Failed to load HomeWorks/Categories for {login}: {e}", exc_info=True)
+            log.warning(
+                f"Failed to load HomeWorks/Categories for {login}: {e}", exc_info=True
+            )
 
         lk["ts"] = time.monotonic()
     return lk
@@ -296,7 +298,9 @@ def _build_events_ics(login):
         if not hw_date_str:
             continue
         try:
-            hw_date = datetime.strptime(hw_date_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            hw_date = (
+                datetime.strptime(hw_date_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            )
         except ValueError:
             continue
         # Only include events from 2 weeks ago up to WEEKS_AHEAD into the future
@@ -363,7 +367,10 @@ def _build_events_ics(login):
             f"Fetched {len(conferences)} ParentTeacherConferences for {child_name}"
         )
     except Exception as e:
-        log.warning(f"ParentTeacherConferences fetch failed for {child_name}: {e}", exc_info=True)
+        log.warning(
+            f"ParentTeacherConferences fetch failed for {child_name}: {e}",
+            exc_info=True,
+        )
         conferences = []
 
     for ptc in conferences:
@@ -371,7 +378,9 @@ def _build_events_ics(login):
         if not ptc_date_str:
             continue
         try:
-            ptc_date = datetime.strptime(ptc_date_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            ptc_date = (
+                datetime.strptime(ptc_date_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            )
         except ValueError:
             continue
         if ptc_date < today - timedelta(weeks=2) or ptc_date > today + timedelta(
@@ -425,7 +434,9 @@ def _build_events_ics(login):
         if not fd_from_str:
             continue
         try:
-            fd_from = datetime.strptime(fd_from_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            fd_from = (
+                datetime.strptime(fd_from_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
+            )
             fd_to = datetime.strptime(fd_to_str, "%Y-%m-%d").replace(tzinfo=TZ).date()
         except ValueError:
             continue
@@ -489,7 +500,10 @@ def _build_ics(login):
                 "Timetable"
             ]
         except Exception as e:
-            log.warning(f"Timetable week+{week_offset} failed for {child_name}: {e}", exc_info=True)
+            log.warning(
+                f"Timetable week+{week_offset} failed for {child_name}: {e}",
+                exc_info=True,
+            )
             continue
 
         for date_str, day_slots in timetable.items():
