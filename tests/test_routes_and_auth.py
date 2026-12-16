@@ -48,22 +48,14 @@ def test_health_with_the_token_reports_upstream_and_cache_state(
     client.get(auth(f"/{LOGIN}/calendar.ics"))
     after = client.get(auth("/health")).get_json()
 
-    assert before == {"status": "ok", "upstream_auth": False, "children": {}}
-    assert after == {
-        "status": "ok",
-        "upstream_auth": True,
-        "children": {
-            LOGIN: {
-                "name": "Ala Testowa",
-                "timetable_cached": True,
-                "events_cached": False,
-            },
-            LOGIN_2: {
-                "name": "Bartek Przykładowy",
-                "timetable_cached": False,
-                "events_cached": False,
-            },
-        },
+    assert (before["upstream_auth"], before["children"]) == (False, {})
+    assert after["upstream_auth"] is True
+    assert {
+        login: (c["name"], c["timetable_cached"], c["events_cached"])
+        for login, c in after["children"].items()
+    } == {
+        LOGIN: ("Ala Testowa", True, False),
+        LOGIN_2: ("Bartek Przykładowy", False, False),
     }
 
 
@@ -313,7 +305,7 @@ def test_a_failing_account_list_is_a_503_and_is_retried_on_the_next_request(
     assert client.get(auth("/")).status_code == 503
     # The portal token is kept, so the second request does not log in again; it only asks again.
     assert librus.calls_to("login/action") == 1
-    assert librus.calls_to("SynergiaAccounts") == 2
+    assert librus.calls_to("SynergiaAccounts") == 6  # three tries per request
 
 
 def test_a_portal_401_triggers_one_token_refresh_and_a_retry(

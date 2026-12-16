@@ -39,7 +39,7 @@ def test_settings_from_env_reads_every_variable():
     settings = Settings.from_env(
         {
             **MINIMAL_ENV,
-            "CACHE_TTL_SECONDS": "60",
+            "CACHE_TTL_SECONDS": "3600",
             "WEEKS_AHEAD": "2",
             "TIMEZONE": "Europe/London",
             "UID_DOMAIN": "cal.example.test",
@@ -48,7 +48,7 @@ def test_settings_from_env_reads_every_variable():
         }
     )
 
-    assert (settings.cache_ttl, settings.weeks_ahead) == (60, 2)
+    assert (settings.cache_ttl, settings.weeks_ahead) == (3600, 2)
     assert settings.tz == ZoneInfo("Europe/London")
     assert settings.uid_domain == "cal.example.test"
     assert (settings.require_auth, settings.access_token) == (False, "")

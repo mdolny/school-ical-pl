@@ -88,18 +88,17 @@ class Lesson:
 
 @dataclass
 class Lookups:
-    """Names behind the ids in the events feed. `ts` is the clock reading of the last refresh (None: never loaded)."""
+    """Names behind the ids in the events feed."""
 
     # Keys are ids from the API; an item with no id looks up None, so None is a valid key here.
     subjects: dict[int | None, str] = field(default_factory=dict)
     users: dict[int | None, str] = field(default_factory=dict)
     hw_categories: dict[int | None, str] = field(default_factory=dict)
-    ts: float | None = None  # None until the first load
 
 
 @dataclass
 class FeedCache:
-    """A built feed (`ics`) and the clock reading when it was built."""
+    """The last feed built (`ics`); `ts` is the clock reading its oldest data was fetched at."""
 
     ics: bytes | None = None
     ts: float = 0.0

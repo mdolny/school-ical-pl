@@ -23,6 +23,10 @@ class UpstreamUnavailable(UpstreamError):
     """Timeout, connection error or 5xx. Retrying later may work; logging in again will not help."""
 
 
+class Unreachable(UpstreamUnavailable):
+    """No answer at all (timeout, connection error): the next call would probably hang too."""
+
+
 class RateLimited(UpstreamUnavailable):
     """HTTP 429. Handled like `UpstreamUnavailable`; `retry_after` is the server's hint in seconds."""
 
@@ -57,11 +61,11 @@ class FeatureUnavailable(UpstreamError):
 
 
 def send(what: str, request: Callable[[], requests.Response]) -> requests.Response:
-    """Run one HTTP call; a network failure becomes `UpstreamUnavailable` without the URL."""
+    """Run one HTTP call; a network failure becomes `Unreachable` without the URL."""
     try:
         return request()
     except requests.RequestException as e:
-        raise UpstreamUnavailable(f"{what}: {type(e).__name__}") from None
+        raise Unreachable(f"{what}: {type(e).__name__}") from None
 
 
 def _retry_after(resp: requests.Response) -> int | None:

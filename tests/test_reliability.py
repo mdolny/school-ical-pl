@@ -618,7 +618,8 @@ def test_a_passing_failure_on_an_optional_section_is_not_cached_as_a_thinner_fee
 ):
     librus.add_all()
     good = _get(client, "events")
-    _expire_feed(clock)
+    clock.advance(24 * HOUR + 1)  # past the longest section TTL (free days)
+    librus.add_portal_refresh()
     librus.mock.replace("GET", f"{API}/{endpoint}", **failure)
 
     stale = _get(client, "events")

@@ -57,7 +57,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `LIBRUS_PASS` | *(required)* | Librus portal password |
 | `TIMEZONE` | `Europe/Warsaw` | Timezone for calendar events |
 | `WEEKS_AHEAD` | `4` | Number of weeks to fetch ahead |
-| `CACHE_TTL_SECONDS` | `1800` | Cache lifetime in seconds (30 min) |
+| `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret token for feed URLs. All endpoints except `/health` require `?token=<value>`. |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. Set to `false` only for local development. |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs and the calendar PRODID. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
@@ -69,7 +69,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `GET /?token=<TOKEN>` | yes | Lists all child accounts with calendar URLs |
 | `GET /<login>/calendar.ics?token=<TOKEN>` | yes | Timetable calendar for a child |
 | `GET /<login>/events.ics?token=<TOKEN>` | yes | Events calendar (exams, meetings, free days) |
-| `GET /health` | no | Basic health check (returns `{"status":"ok"}`). Pass `?token=<TOKEN>` for detailed diagnostics. |
+| `GET /health` | no | Basic health check (returns `{"status":"ok"}`). Pass `?token=<TOKEN>` for login and breaker state and the age of each feed's data. |
 
 ## Calendar subscription
 
@@ -86,6 +86,18 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 
 Calendar apps fetch the feed on their own schedule. Anyone with a feed URL can
 read it, so treat the URL like a password.
+
+## Caching
+
+| Data | Kept for |
+|---|---|
+| Timetables, exams, meetings | `CACHE_TTL_SECONDS` (30 min) |
+| School free days, child list | 24 h |
+| Subject, teacher and category names | 4 h |
+
+Older data is refreshed on the next request (in the background on a multithreaded server). While
+Librus cannot be reached the old data is served, for up to 7 days; after that the feed answers 503.
+The cache is in memory, so a restart empties it.
 
 ## Event types
 
@@ -105,7 +117,7 @@ The events calendar includes the following, each prefixed with a tag:
   unless `REQUIRE_AUTH=false` is explicitly set (intended for local dev only).
 - **Constant-time token comparison** — prevents timing attacks on the auth token.
 - **Minimal public `/health`** — only returns `{"status":"ok"}`. Detailed diagnostics
-  (child names, cache state) require a valid token.
+  (child names, cache age, breaker state) require a valid token.
 - **Generic error responses** — client-facing errors never leak internal details;
   full exceptions are logged server-side only.
 - **Hardened container** — runs as non-root user, read-only filesystem, all Linux
@@ -120,12 +132,15 @@ The events calendar includes the following, each prefixed with a tag:
 `app.py` is a thin entry point (`gunicorn app:app`); the code is in `src/school_ical_pl/`:
 `config.py` (Settings from the environment, Librus constants), `portal.py` (portal login, tokens, child
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
-`errors.py` (the error classes and the HTTP-status mapping), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+`errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
+(TTL, stale data, one fetch per key), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the two iCalendar builders, which consume the models), `web/` (`create_app` factory and routes).
 Importing the package reads no environment and starts nothing.
 
-Failure handling: an upstream error never produces an empty calendar. A feed that cannot be built is
-served from the last good copy (with a `Warning: 110` header) or answered with 503 and `Retry-After: 300`.
+Failure handling: an upstream error never produces an empty calendar. A feed is then built from older
+data or served from the last good copy (with a `Warning: 110` header), or answered with 503 and
+`Retry-After` (300 s, or what Librus asked for). GETs get three tries for timeouts, 5xx and a short
+`Retry-After`; login and token POSTs are never retried.
 A 401 first renews the API token, then the portal token, and only then logs in with the password;
 password logins back off 15 min, 1 h, then 6 h after a refusal (60 s after a timeout or 5xx).
 

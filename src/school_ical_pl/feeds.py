@@ -1,6 +1,8 @@
 """The two iCalendar feeds: the timetable and the events (exams, conferences, free days).
 
 The builders turn parsed models into events (`parse.py` does the JSON); nothing here reads raw dicts.
+The models come from the data cache (`cache.py`), so a feed is rendered anew on every request and
+upstream is asked only for what is older than its TTL.
 """
 
 import logging
@@ -11,6 +13,7 @@ from icalendar import Calendar
 from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
+from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.models import (
@@ -29,7 +32,7 @@ from school_ical_pl.parse import (
     parse_meetings,
     parse_timetable,
 )
-from school_ical_pl.portal import Runtime, get_api_token
+from school_ical_pl.portal import Runtime
 
 log = logging.getLogger(__name__)
 
@@ -81,23 +84,44 @@ def _log_unavailable_once(
         log.warning(f"{endpoint} is not available for {child_name}: {error}")
 
 
+def _section[M: (Exam, Meeting, FreeDay)](
+    rt: Runtime,
+    login: str,
+    reading: Reading,
+    endpoint: str,
+    parse: Callable[[list[JsonObject], Window], list[M]],
+    *,
+    ttl: float,
+    required: bool,
+) -> list[M]:
+    """The parsed models of one events section, cached for `ttl` seconds.
+
+    Parsing keeps what can enter the window while the entry may still be served (`max_stale`);
+    the caller filters by today's window.
+    """
+
+    def load() -> list[M]:
+        child_name = rt.state.children[login].name
+        items = _fetch_items(rt, login, endpoint, child_name, required=required)
+        window = _window(rt.settings)
+        margin = timedelta(seconds=MAX_STALE_SECONDS, days=1)
+        return parse(items, Window(window.start, window.end + margin))
+
+    return reading.get((login, endpoint), ttl, load)
+
+
 def _cached(
     rt: Runtime,
     login: str,
     caches: dict[str, FeedCache],
-    build: Callable[[Runtime, str], bytes],
-    message: str,
+    build: Callable[[Runtime, str, Reading], bytes],
+    reading: Reading,
 ) -> bytes:
-    """The cached feed for `login`, rebuilt when it is older than the cache TTL."""
-    if login not in caches:
-        caches[login] = FeedCache()
-    cache = caches[login]
-    now = rt.clock()
-    if cache.ics is None or (now - cache.ts) > rt.settings.cache_ttl:
-        cache.ics = build(rt, login)
-        cache.ts = now
-        log.info(f"{message} for {rt.state.children[login].name}")
-    return cache.ics
+    """Build the feed and keep it as the last good one, dated by the oldest data in it."""
+    caches.setdefault(login, FeedCache())
+    ics = build(rt, login, reading)
+    caches[login] = FeedCache(ics, rt.clock() - reading.oldest)
+    return ics
 
 
 # ---------------------------------------------------------------------------
@@ -199,42 +223,54 @@ def _window(settings: Settings) -> Window:
     )
 
 
-def build_events_ics(rt: Runtime, login: str) -> bytes:
-    get_api_token(rt, login)
+def build_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
     child_name = rt.state.children[login].name
-    lookups = get_lookups(rt, login)
     settings = rt.settings
+    ttl = settings.cache_ttl
+    # Required section first: if Librus is unreachable, nothing else is tried.
+    exams = _section(
+        rt, login, reading, "HomeWorks", parse_exams, ttl=ttl, required=True
+    )
+    meetings = _section(
+        rt,
+        login,
+        reading,
+        "ParentTeacherConferences",
+        parse_meetings,
+        ttl=ttl,
+        required=False,
+    )
+    free_days = _section(
+        rt,
+        login,
+        reading,
+        "SchoolFreeDays",
+        parse_free_days,
+        ttl=FREE_DAYS_TTL,
+        required=False,
+    )
+    lookups = get_lookups(rt, login, reading)
 
     cal = _new_calendar(
         "Librus Synergia Events", "Synergia Wydarzenia", child_name, settings.uid_domain
     )
     window = _window(settings)
-
-    # --- 1. HomeWorks (exams, quizzes, projects, etc.) ---
-    homeworks = _fetch_items(rt, login, "HomeWorks", child_name, required=True)
-    for exam in parse_exams(homeworks, window):
-        cal.add_component(_exam_event(exam, lookups, login, settings))
-
-    # --- 2. ParentTeacherConferences ---
-    conferences = _fetch_items(
-        rt, login, "ParentTeacherConferences", child_name, required=False
-    )
-    for meeting in parse_meetings(conferences, window):
-        cal.add_component(_meeting_event(meeting, lookups, login, settings))
-
-    # --- 3. SchoolFreeDays ---
-    free_days = _fetch_items(rt, login, "SchoolFreeDays", child_name, required=False)
-    for free_day in parse_free_days(free_days, window):
-        cal.add_component(_free_day_event(free_day, login, settings))
+    for exam in exams:
+        if window.contains(exam.day):
+            cal.add_component(_exam_event(exam, lookups, login, settings))
+    for meeting in meetings:
+        if window.contains(meeting.day):
+            cal.add_component(_meeting_event(meeting, lookups, login, settings))
+    for free_day in free_days:
+        if window.overlaps(free_day.date_from, free_day.date_to):
+            cal.add_component(_free_day_event(free_day, login, settings))
 
     ics: bytes = cal.to_ical()
     return ics
 
 
-def get_cached_events_ics(rt: Runtime, login: str) -> bytes:
-    return _cached(
-        rt, login, rt.state.event_caches, build_events_ics, "Events cache updated"
-    )
+def get_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
+    return _cached(rt, login, rt.state.event_caches, build_events_ics, reading)
 
 
 # ---------------------------------------------------------------------------
@@ -283,8 +319,18 @@ def _fetch_week(rt: Runtime, login: str, week_str: str) -> list[Lesson]:
     return parse_timetable(timetable)
 
 
-def build_ics(rt: Runtime, login: str) -> bytes:
-    get_api_token(rt, login)
+def _week(rt: Runtime, login: str, reading: Reading, week_str: str) -> list[Lesson]:
+    def load() -> list[Lesson]:
+        lessons = _fetch_week(rt, login, week_str)
+        name = rt.state.children[login].name
+        log.info(f"Fetched {len(lessons)} lessons of week {week_str} for {name}")
+        return lessons
+
+    key = (login, f"Timetables?weekStart={week_str}")
+    return reading.get(key, rt.settings.cache_ttl, load)
+
+
+def build_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
     child_name = rt.state.children[login].name
     settings = rt.settings
 
@@ -297,12 +343,12 @@ def build_ics(rt: Runtime, login: str) -> bytes:
     for week_offset in range(settings.weeks_ahead):
         week_monday = monday + timedelta(weeks=week_offset)
         week_str = week_monday.strftime("%Y-%m-%d")
-        for lesson in _fetch_week(rt, login, week_str):
+        for lesson in _week(rt, login, reading, week_str):
             cal.add_component(_lesson_event(lesson, login, settings))
 
     ics: bytes = cal.to_ical()
     return ics
 
 
-def get_cached_ics(rt: Runtime, login: str) -> bytes:
-    return _cached(rt, login, rt.state.caches, build_ics, "Cache updated")
+def get_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
+    return _cached(rt, login, rt.state.caches, build_ics, reading)

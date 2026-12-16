@@ -5,13 +5,16 @@ Runtime state lives in a `Runtime` that `create_app` builds, not in module globa
 
 import logging
 import re
+import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import requests
 from bs4 import BeautifulSoup, Tag
 
+from school_ical_pl import http
+from school_ical_pl.cache import CHILDREN_TTL, Cache, Reading
 from school_ical_pl.config import (
     CLIENT_ID,
     PORTAL_API,
@@ -33,7 +36,7 @@ from school_ical_pl.errors import (
     json_object,
     send,
 )
-from school_ical_pl.models import Child, FeedCache, JsonObject, Lookups
+from school_ical_pl.models import Child, FeedCache, JsonObject
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +48,7 @@ log = logging.getLogger(__name__)
 BREAKER_STEPS = (15 * 60, 60 * 60, 6 * 3600)
 TRANSIENT_PAUSE = 60
 API_TOKEN_MAX_AGE = 5 * 3600  # refresh the child's API token every 5 h
+_CHILDREN_KEY = ("", "SynergiaAccounts")  # cache keys are (child login, endpoint)
 
 
 @dataclass
@@ -54,10 +58,9 @@ class State:
     portal_token: str | None = field(default=None, repr=False)
     portal_refresh: str | None = field(default=None, repr=False)
     children: dict[str, Child] = field(default_factory=dict)
-    # The caches and lookups hold feed text and names of people, so they stay out of `repr` too.
+    # The last built feeds hold feed text and names of people, so they stay out of `repr` too.
     caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
     event_caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
-    lookups: dict[str, Lookups] = field(default_factory=dict, repr=False)
     # Password-login breaker: consecutive refused logins, and the clock reading before which no
     # new login is tried (None while the breaker is closed).
     login_failures: int = 0
@@ -68,11 +71,17 @@ class State:
 
 @dataclass
 class Runtime:
-    """Everything a request needs: the settings, the mutable state and a monotonic clock."""
+    """Everything a request needs: the settings, the state, the data cache and a monotonic clock."""
 
     settings: Settings
     clock: Callable[[], float] = time.monotonic
     state: State = field(default_factory=State, repr=False)
+    cache: Cache = field(init=False, repr=False)
+    # Held while a login or token is checked or replaced, so threads do not do it twice (F12).
+    auth_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+
+    def __post_init__(self) -> None:
+        self.cache = Cache(self.clock)
 
 
 def _raise_if_busy(resp: requests.Response, what: str) -> None:
@@ -202,6 +211,11 @@ def _run_login(rt: Runtime) -> None:
 
 def portal_auth(rt: Runtime) -> None:
     """Log in with the password, unless the breaker says to wait. Every login goes through here."""
+    with rt.auth_lock:
+        _guarded_login(rt)
+
+
+def _guarded_login(rt: Runtime) -> None:
     state = rt.state
     now = rt.clock()
     if state.login_blocked_until is not None and now < state.login_blocked_until:
@@ -249,78 +263,104 @@ def portal_get(rt: Runtime, path: str) -> JsonObject:
     """GET on the portal API; a 401 refreshes the portal token once and retries once."""
     what = "portal API"
 
-    def _get() -> requests.Response:
+    def _get(token: str | None) -> requests.Response:
         return send(
             what,
-            lambda: requests.get(
+            lambda: http.get(
                 PORTAL_API + path,
-                headers={
-                    "User-Agent": UA,
-                    "Authorization": f"Bearer {rt.state.portal_token}",
-                },
-                timeout=30,
+                headers={"User-Agent": UA, "Authorization": f"Bearer {token}"},
             ),
         )
 
-    resp = _get()
+    used = rt.state.portal_token
+    resp = _get(used)
     if resp.status_code == 401:
-        portal_refresh(rt)
-        resp = _get()
+        with rt.auth_lock:
+            if rt.state.portal_token == used:  # nobody has replaced it meanwhile
+                portal_refresh(rt)
+        resp = _get(rt.state.portal_token)
     check_status(resp, what)
     return json_object(resp, what)
 
 
-def load_children(rt: Runtime) -> None:
+def load_children(rt: Runtime) -> dict[str, Child]:
+    """Fetch the account list. API tokens of children already known are kept."""
     data = portal_get(rt, "/v3/SynergiaAccounts")
-    children: dict[str, Child] = {}
-    try:
-        for acct in data.get("accounts", []):
-            children[acct["login"]] = Child(name=acct["studentName"])
-    except (KeyError, TypeError):
-        raise PortalChanged("account list: expected keys are missing") from None
-    rt.state.children = children
+    with rt.auth_lock:
+        known = rt.state.children
+        children: dict[str, Child] = {}
+        try:
+            for acct in data.get("accounts", []):
+                login, name = acct["login"], acct["studentName"]
+                old = known.get(login)
+                children[login] = replace(old, name=name) if old else Child(name=name)
+        except (KeyError, TypeError):
+            raise PortalChanged("account list: expected keys are missing") from None
+        rt.state.children = children
     names = [c.name for c in children.values()]
     log.info(f"Found {len(names)} child account(s): {names}")
+    return children
 
 
-def renew_api_token(rt: Runtime, login: str) -> str:
+def renew_api_token(rt: Runtime, login: str, rejected: str | None = None) -> str:
     """Get a new API token for a child (the token ladder) and reset its age.
 
     1. ask the portal for a fresh one (`portal_get` first refreshes an expired portal token with
        the portal refresh token); 2. only if the portal rejects that too, log in with the password,
        and only if the breaker is closed. Transient failures (5xx, timeouts) never lead to a login.
+
+    `rejected` is the token a call was refused with: if another thread has already replaced it,
+    that newer token is returned and nothing is fetched.
     """
-    child = rt.state.children[login]
-    path = f"/v3/SynergiaAccounts/fresh/{login}"
-    try:
-        data = portal_get(rt, path)
-    except TokenExpired:
-        portal_auth(rt)
-        data = portal_get(rt, path)
-    try:
-        token: str = data["accessToken"]
-    except KeyError:
-        raise PortalChanged("API token: accessToken is missing") from None
-    child.api_token = token
-    child.api_token_ts = rt.clock()
+    with rt.auth_lock:
+        child = rt.state.children[login]
+        if rejected is not None and child.api_token not in (None, rejected):
+            return str(child.api_token)
+        path = f"/v3/SynergiaAccounts/fresh/{login}"
+        try:
+            data = portal_get(rt, path)
+        except TokenExpired:
+            portal_auth(rt)
+            data = portal_get(rt, path)
+        try:
+            token: str = data["accessToken"]
+        except KeyError:
+            raise PortalChanged("API token: accessToken is missing") from None
+        child.api_token = token
+        child.api_token_ts = rt.clock()
     log.info(f"API token refreshed for {child.name}")
     return token
 
 
 def get_api_token(rt: Runtime, login: str) -> str:
-    child = rt.state.children[login]
-    token, ts = child.api_token, child.api_token_ts
-    if token is None or ts is None or rt.clock() - ts > API_TOKEN_MAX_AGE:
-        return renew_api_token(rt, login)
-    return token
+    with rt.auth_lock:
+        child = rt.state.children[login]
+        token, ts = child.api_token, child.api_token_ts
+        if token is None or ts is None or rt.clock() - ts > API_TOKEN_MAX_AGE:
+            return renew_api_token(rt, login)
+        return token
 
 
-def ensure_ready(rt: Runtime) -> None:
-    if not rt.state.portal_token:
+def ensure_ready(rt: Runtime, *, background: bool = False) -> None:
+    """Make sure there is a portal login and a child list, refreshed once a day (F9)."""
+    if (
+        not rt.state.portal_token
+    ):  # checked twice: no waiting for the lock once signed in
+        with rt.auth_lock:
+            if not rt.state.portal_token:
+                portal_auth(rt)
+    # Its own reading: an old child list does not make a feed stale, and a portal that is down
+    # does not stop the feeds from refreshing.
+    reading = Reading(rt.cache, background=background)
+    children = reading.get(_CHILDREN_KEY, CHILDREN_TTL, lambda: fetch_children(rt))
+    if not children:
+        rt.cache.forget(_CHILDREN_KEY)  # an empty list is asked for again
+
+
+def fetch_children(rt: Runtime) -> dict[str, Child]:
+    """The child list, logging in again if the portal token and its refresh token are both dead."""
+    try:
+        return load_children(rt)
+    except TokenExpired:
         portal_auth(rt)
-    if not rt.state.children:
-        try:
-            load_children(rt)
-        except TokenExpired:  # the portal token and its refresh token are both dead
-            portal_auth(rt)
-            load_children(rt)
+        return load_children(rt)

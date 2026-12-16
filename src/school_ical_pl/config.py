@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 log = logging.getLogger(__name__)
 
 DEFAULT_CACHE_TTL_SECONDS = 1800
+MIN_CACHE_TTL_SECONDS = 1800  # conservative polling: enforced (PRD)
 DEFAULT_WEEKS_AHEAD = 4
 DEFAULT_TIMEZONE = "Europe/Warsaw"
 # Domain part of event UIDs and PRODID. Changing it later makes calendar apps
@@ -47,6 +48,14 @@ class Settings:
     access_token: str = field(default="", repr=False)
     require_auth: bool = True
     uid_domain: str = DEFAULT_UID_DOMAIN
+
+    def __post_init__(self) -> None:
+        if self.cache_ttl < MIN_CACHE_TTL_SECONDS:
+            log.warning(
+                f"CACHE_TTL_SECONDS={self.cache_ttl} is below the 30 min minimum; "
+                f"using {MIN_CACHE_TTL_SECONDS}"
+            )
+            object.__setattr__(self, "cache_ttl", MIN_CACHE_TTL_SECONDS)
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Settings":

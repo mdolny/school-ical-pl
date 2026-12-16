@@ -6,7 +6,7 @@ from collections.abc import Callable
 from flask import Flask
 
 from school_ical_pl.config import Settings
-from school_ical_pl.portal import Runtime, load_children, portal_auth
+from school_ical_pl.portal import Runtime, ensure_ready, portal_auth
 from school_ical_pl.web.routes import bp
 
 
@@ -29,4 +29,4 @@ def warm_up(app: Flask) -> None:
     """Log in and load the child accounts now instead of on the first request (dev server only)."""
     rt: Runtime = app.extensions["school_ical_pl"]
     portal_auth(rt)
-    load_children(rt)
+    ensure_ready(rt)

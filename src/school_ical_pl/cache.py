@@ -1,0 +1,211 @@
+"""In-memory TTL cache with stale-while-revalidate and single flight (architecture 3.3).
+
+An entry younger than its TTL is served as it is. An older one is stale: it is refreshed, inline
+or in the background, and served in the meantime or when the refresh fails. Past `max_stale` it is
+not served any more. One lock per key means concurrent requests trigger one upstream fetch.
+"""
+
+import logging
+import threading
+from collections.abc import Callable, Hashable
+from dataclasses import dataclass, field
+from typing import Any
+
+from school_ical_pl.errors import (
+    FeatureUnavailable,
+    RateLimited,
+    Unreachable,
+    UpstreamError,
+)
+
+log = logging.getLogger(__name__)
+
+FREE_DAYS_TTL = 24 * 3600
+LOOKUPS_TTL = 4 * 3600
+CHILDREN_TTL = 24 * 3600
+# Timetables, HomeWorks and meetings use Settings.cache_ttl (30 minutes or more).
+MAX_STALE_SECONDS = 7 * 24 * 3600
+# After a failed refresh a stale entry is served this long before upstream is asked again.
+RETRY_COOLDOWN_SECONDS = 60
+
+
+@dataclass(frozen=True)
+class Hit[T]:
+    value: T
+    age: float
+    stale: bool
+
+
+@dataclass
+class _Slot:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    entry: tuple[Any, float] | None = None  # (value, clock reading when stored)
+    retry_at: float = 0.0
+    failures: int = 0
+    error: Exception | None = None
+
+
+def _spawn_thread(task: Callable[[], None]) -> None:
+    threading.Thread(target=task, daemon=True).start()
+
+
+def _cooldown(error: Exception) -> float:
+    hint = error.capped_retry_after if isinstance(error, RateLimited) else None
+    return max(RETRY_COOLDOWN_SECONDS, hint or 0)
+
+
+class Cache:
+    def __init__(
+        self,
+        clock: Callable[[], float],
+        *,
+        max_stale: float = MAX_STALE_SECONDS,
+        spawn: Callable[[Callable[[], None]], None] = _spawn_thread,
+    ) -> None:
+        self.max_stale = max_stale
+        self._clock = clock
+        self._spawn = spawn
+        self._slots: dict[Hashable, _Slot] = {}
+        self._guard = threading.Lock()
+
+    def get[T](
+        self,
+        key: Hashable,
+        ttl: float,
+        load: Callable[[], T],
+        *,
+        background: bool = False,
+    ) -> Hit[T]:
+        """The value for `key`. Raises what `load` raises when there is nothing usable to serve.
+
+        `background=True` serves a stale value at once and refreshes it in another thread; use it
+        only on a server that runs more than one thread.
+        """
+        slot = self._slot(key)
+        entry = slot.entry
+        if entry is None or self._clock() - entry[1] > self.max_stale:
+            return self._load(slot, ttl, load)
+        if self._clock() - entry[1] <= ttl:
+            return self._hit(entry, ttl)
+        if background:
+            self._refresh_in_background(slot, ttl, load)
+            return self._hit(entry, ttl)
+        return self._refresh(slot, ttl, load)
+
+    def forget(self, key: Hashable) -> None:
+        with self._guard:
+            self._slots.pop(key, None)
+
+    def _slot(self, key: Hashable) -> _Slot:
+        with self._guard:
+            return self._slots.setdefault(key, _Slot())
+
+    def _hit(self, entry: tuple[Any, float], ttl: float) -> Hit[Any]:
+        age = self._clock() - entry[1]
+        return Hit(entry[0], age, age > ttl)
+
+    def _is_fresh(self, slot: _Slot, ttl: float) -> bool:
+        return slot.entry is not None and self._clock() - slot.entry[1] <= ttl
+
+    def _store[T](self, slot: _Slot, load: Callable[[], T]) -> Hit[T]:
+        """Call `load` (the slot lock is held) and keep the result; a failure keeps nothing."""
+        try:
+            value = load()
+        except Exception as e:
+            slot.failures += 1
+            slot.error = e
+            slot.retry_at = self._clock() + _cooldown(e)
+            raise
+        slot.entry = (value, self._clock())
+        slot.error, slot.retry_at = None, 0.0
+        return Hit(value, 0.0, False)
+
+    def _load[T](self, slot: _Slot, ttl: float, load: Callable[[], T]) -> Hit[T]:
+        """Nothing usable is stored: fetch now. Callers that waited share the outcome, and after
+        a 429 nobody asks again before the pause is over.
+        """
+        seen = slot.failures
+        with slot.lock:
+            if slot.entry is not None and self._is_fresh(slot, ttl):
+                return self._hit(slot.entry, ttl)
+            if slot.error is not None and (
+                slot.failures != seen  # failed while this caller waited
+                or (
+                    isinstance(slot.error, RateLimited)
+                    and self._clock() < slot.retry_at
+                )
+            ):
+                raise slot.error
+            return self._store(slot, load)
+
+    def _refresh[T](self, slot: _Slot, ttl: float, load: Callable[[], T]) -> Hit[T]:
+        with slot.lock:
+            if not self._is_fresh(slot, ttl) and self._clock() >= slot.retry_at:
+                try:
+                    return self._store(slot, load)
+                except Exception:
+                    log.exception("Refresh failed; serving stale data")
+            assert slot.entry is not None  # only stale entries are refreshed
+            return self._hit(slot.entry, ttl)
+
+    def _refresh_in_background(
+        self, slot: _Slot, ttl: float, load: Callable[[], object]
+    ) -> None:
+        if self._clock() < slot.retry_at or not slot.lock.acquire(blocking=False):
+            return  # paused after a failure, or a refresh is already running
+
+        def task() -> None:
+            try:
+                if not self._is_fresh(slot, ttl):
+                    self._store(slot, load)
+            except Exception:
+                log.exception("Background refresh failed; keeping stale data")
+            finally:
+                slot.lock.release()
+
+        try:
+            self._spawn(task)
+        except RuntimeError:
+            slot.lock.release()
+            log.exception("Could not start a background refresh")
+
+
+class Reading:
+    """One request's view of the cache: how old and how stale what it got was.
+
+    After one upstream failure the request does not go upstream again (a missing feature, 403/404,
+    is not a failure), so a slow or unwilling Librus costs one failed call, not one per section.
+    A `tolerated` part (a name lookup: the feed is built without it) only stops the others when
+    there was no answer at all or Librus said 429.
+    """
+
+    def __init__(self, cache: Cache, *, background: bool = False) -> None:
+        self.oldest = 0.0
+        self.stale = False
+        self._cache = cache
+        self._background = background
+        self._down: UpstreamError | None = None
+
+    def get[T](
+        self,
+        key: Hashable,
+        ttl: float,
+        load: Callable[[], T],
+        *,
+        tolerated: bool = False,
+    ) -> T:
+        def guarded() -> T:
+            if self._down is not None:
+                raise self._down
+            try:
+                return load()
+            except UpstreamError as e:
+                stops = (Unreachable, RateLimited) if tolerated else UpstreamError
+                if isinstance(e, stops) and not isinstance(e, FeatureUnavailable):
+                    self._down = e
+                raise
+
+        hit = self._cache.get(key, ttl, guarded, background=self._background)
+        self.stale = self.stale or hit.stale
+        self.oldest = max(self.oldest, hit.age)
+        return hit.value

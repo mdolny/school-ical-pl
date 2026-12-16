@@ -66,7 +66,7 @@ def test_a_custom_ttl_applies(monkeypatch, librus, frozen_time, clock):
         monkeypatch,
         clock,
         ACCESS_TOKEN="t",
-        CACHE_TTL_SECONDS="60",
+        CACHE_TTL_SECONDS="3600",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
     )
@@ -74,7 +74,10 @@ def test_a_custom_ttl_applies(monkeypatch, librus, frozen_time, clock):
     http = module.app.test_client()
 
     http.get(f"/{LOGIN}/calendar.ics?token=t")
-    clock.advance(61)
+    clock.advance(TTL + 1)
+    http.get(f"/{LOGIN}/calendar.ics?token=t")
+    assert librus.calls_to("Timetables") == 4  # still fresh for the longer TTL
+    clock.advance(TTL)
     http.get(f"/{LOGIN}/calendar.ics?token=t")
 
     assert librus.calls_to("Timetables") == 8
@@ -161,10 +164,10 @@ def test_lookups_are_loaded_once_and_refreshed_after_four_hours(
     assert librus.calls_to("/Subjects") == 2
 
 
-def test_a_failed_lookup_leaves_events_without_that_name_and_is_not_retried_for_four_hours(
+def test_a_failed_lookup_leaves_events_without_that_name_and_is_tried_again(
     client, librus, frozen_time, clock
 ):
-    # Known weakness (architecture F4): the failure still stamps the lookup time.
+    # F4: a failure is not remembered as a loaded table.
     librus.add_portal_login()
     librus.add_portal_token()
     librus.add_accounts()
@@ -177,9 +180,8 @@ def test_a_failed_lookup_leaves_events_without_that_name_and_is_not_retried_for_
     summaries = [str(e["SUMMARY"]) for e in _events(_get(client, "events").data)]
     assert summaries[0] == "[Sprawdzian] - Ułamki zwykłe"  # no subject name
 
-    clock.advance(TTL + 1)
     _get(client, "events")
-    assert librus.calls_to("/Subjects") == 1
+    assert librus.calls_to("/Subjects") == 6  # three tries in each of the two requests
 
 
 def test_a_failed_optional_part_of_the_events_feed_is_left_out_and_the_rest_is_kept(

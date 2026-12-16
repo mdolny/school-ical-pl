@@ -7,8 +7,9 @@ from collections.abc import Callable
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from flask.typing import ResponseReturnValue
 
+from school_ical_pl.cache import Reading
 from school_ical_pl.errors import RateLimited
-from school_ical_pl.feeds import get_cached_events_ics, get_cached_ics
+from school_ical_pl.feeds import get_events_ics, get_ics
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
 
@@ -22,10 +23,19 @@ def _runtime() -> Runtime:
     return rt
 
 
-def _cached_ics(caches: dict[str, FeedCache], login: str) -> bytes | None:
-    """The cached feed for `login`, or None when nothing (or only a failed build) is cached."""
+def _multithreaded() -> bool:
+    """Whether the server can refresh in the background; one sync worker refreshes inline."""
+    return bool(request.environ.get("wsgi.multithread"))
+
+
+def _last_good(
+    rt: Runtime, caches: dict[str, FeedCache], login: str
+) -> tuple[bytes, float] | None:
+    """The last built feed and its age, or None when there is none."""
     cache = caches.get(login)
-    return cache.ics if cache else None
+    if cache is None or cache.ics is None:
+        return None
+    return cache.ics, rt.clock() - cache.ts
 
 
 @bp.before_app_request
@@ -49,7 +59,7 @@ def _check_token() -> None:
 def index() -> ResponseReturnValue:
     rt = _runtime()
     try:
-        ensure_ready(rt)
+        ensure_ready(rt, background=_multithreaded())
     except Exception:
         log.exception("Startup failed")
         return jsonify({"error": "Service temporarily unavailable"}), 503
@@ -85,19 +95,22 @@ def _unavailable(error: Exception) -> Response:
 
 def _serve_feed(
     login: str,
-    get_ics: Callable[[Runtime, str], bytes],
+    get_feed: Callable[[Runtime, str, Reading], bytes],
     caches: Callable[[Runtime], dict[str, FeedCache]],
     filename: str,
     label: str,
 ) -> ResponseReturnValue:
-    """Serve one child's feed: fresh, else the last good one (stale), else 503. Never an empty one.
+    """Serve one child's feed: fresh, else from stale data with a Warning, else 503. Never an
+    empty one.
 
     Recovery from an expired token (API token, then portal token, then password) happens inside
-    the API layer; a build that still fails here leaves the cache untouched.
+    the API layer. When a feed cannot be built, the last good one is served if it is not older
+    than `max_stale`.
     """
     rt = _runtime()
+    background = _multithreaded()
     try:
-        ensure_ready(rt)
+        ensure_ready(rt, background=background)
     except Exception as e:
         log.exception("Auth error")
         return _unavailable(e)
@@ -105,18 +118,19 @@ def _serve_feed(
     if login not in rt.state.children:
         return Response("Not found", status=404)
 
+    reading = Reading(rt.cache, background=background)
     try:
-        ics = get_ics(rt, login)
+        ics = get_feed(rt, login, reading)
     except Exception as e:
         log.exception(f"{label} build failed for {login}")
-        stale = _cached_ics(caches(rt), login)
-        if stale:
-            log.warning(f"Serving stale {label.lower()} cache for {login}")
-            return Response(
-                stale, mimetype=_ICS_TYPE, headers={"Warning": STALE_WARNING}
-            )
-        return _unavailable(e)
+        last = _last_good(rt, caches(rt), login)
+        if last is None or last[1] > rt.cache.max_stale:
+            return _unavailable(e)
+        log.warning(f"Serving stale {label.lower()} cache for {login}")
+        return _stale(last[0])
 
+    if reading.stale:
+        return _stale(ics)
     return Response(
         ics,
         mimetype=_ICS_TYPE,
@@ -124,10 +138,14 @@ def _serve_feed(
     )
 
 
+def _stale(ics: bytes) -> Response:
+    return Response(ics, mimetype=_ICS_TYPE, headers={"Warning": STALE_WARNING})
+
+
 @bp.route("/<login>/calendar.ics")
 def serve_ics(login: str) -> ResponseReturnValue:
     return _serve_feed(
-        login, get_cached_ics, lambda rt: rt.state.caches, f"{login}.ics", "Calendar"
+        login, get_ics, lambda rt: rt.state.caches, f"{login}.ics", "Calendar"
     )
 
 
@@ -135,11 +153,44 @@ def serve_ics(login: str) -> ResponseReturnValue:
 def serve_events_ics(login: str) -> ResponseReturnValue:
     return _serve_feed(
         login,
-        get_cached_events_ics,
+        get_events_ics,
         lambda rt: rt.state.event_caches,
         f"{login}-events.ics",
         "Events calendar",
     )
+
+
+def _child_health(rt: Runtime, login: str, name: str) -> dict[str, object]:
+    health: dict[str, object] = {"name": name}
+    for feed, caches in (
+        ("timetable", rt.state.caches),
+        ("events", rt.state.event_caches),
+    ):
+        last = _last_good(rt, caches, login)
+        health[f"{feed}_cached"] = last is not None
+        health[f"{feed}_age_seconds"] = None if last is None else int(last[1])
+    return health
+
+
+def _diagnostics(rt: Runtime) -> dict[str, object]:
+    """What a token holder sees: login and breaker state and feed ages. No tokens or data."""
+    state = rt.state
+    blocked = state.login_blocked_until
+    retry_in = max(0, int(blocked - rt.clock())) if blocked is not None else 0
+    return {
+        "status": "ok",
+        "upstream_auth": state.portal_token is not None,
+        "auth": "failed" if state.login_failures else "ok",
+        "breaker": {
+            "open": retry_in > 0,
+            "failures": state.login_failures,
+            "retry_in_seconds": retry_in,
+        },
+        "children": {
+            login: _child_health(rt, login, child.name)
+            for login, child in state.children.items()
+        },
+    }
 
 
 @bp.route("/health")
@@ -153,21 +204,6 @@ def health() -> ResponseReturnValue:
     )
 
     if authenticated:
-        return jsonify(
-            {
-                "status": "ok",
-                "upstream_auth": rt.state.portal_token is not None,
-                "children": {
-                    login: {
-                        "name": c.name,
-                        "timetable_cached": _cached_ics(rt.state.caches, login)
-                        is not None,
-                        "events_cached": _cached_ics(rt.state.event_caches, login)
-                        is not None,
-                    }
-                    for login, c in rt.state.children.items()
-                },
-            }
-        )
+        return jsonify(_diagnostics(rt))
 
     return jsonify({"status": "ok"})
