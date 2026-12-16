@@ -29,8 +29,10 @@ CHILDREN_TTL = 24 * 3600
 MAX_STALE_SECONDS = 7 * 24 * 3600
 # After a failed refresh a stale entry is served this long before upstream is asked again.
 RETRY_COOLDOWN_SECONDS = 60
-# A request starts no new upstream load after this long. A load already running is not cut off (at
-# most about 65 s: three tries of one GET), so the request still ends within about two minutes.
+# A request starts no new upstream load after this long. A load already running is not cut off, and
+# one load can chain several calls (an API token renewal, even a password login), each with its own
+# timeouts and retries. Worst case measured in review: about 130 s on a cold start, about 173 s when
+# both portal tokens are dead after 8 idle days.
 REQUEST_BUDGET_SECONDS = 40
 
 
@@ -174,6 +176,8 @@ class Cache:
             try:
                 if not self._is_fresh(slot, ttl):
                     self._store(slot, load)
+            except OutOfTime as e:
+                log.warning(f"Keeping stale data: {e}")
             except Exception:
                 log.exception("Background refresh failed; keeping stale data")
             finally:

@@ -406,3 +406,19 @@ def test_a_pause_that_starts_while_a_refresh_is_being_claimed_is_respected(clock
     assert cache.get("k", TTL, lambda: "two", background=True).value == "one"
     assert tasks == []
     assert not FailedJustBefore.lock.locked()
+
+
+def test_a_background_refresh_that_is_out_of_time_is_a_warning_without_a_traceback(
+    clock, caplog
+):
+    cache, tasks = _background(clock)
+    cache.get("k", TTL, lambda: "one")
+    clock.advance(TTL + 1)
+    reading = Reading(cache, background=True)
+    reading.get("k", TTL, lambda: "two")
+    clock.advance(REQUEST_BUDGET_SECONDS)
+
+    tasks.pop()()
+
+    (record,) = caplog.records
+    assert (record.levelname, record.exc_info) == ("WARNING", None)

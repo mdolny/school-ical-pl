@@ -97,8 +97,10 @@ read it, so treat the URL like a password.
 
 Older data is refreshed on the next request, in the background (the image runs one gunicorn worker
 with 4 threads). While Librus cannot be reached the old data is served, for up to 7 days; after that
-the feed answers 503. A request that has spent 40 s on a slow Librus starts no new call; what it has
-fetched is kept for the next one. The cache is in memory, so a restart empties it.
+the feed answers 503. A request that has spent 40 s on a slow Librus starts no new load, but the one
+already running finishes, with any token renewal and login it needs: in the worst case an answer
+takes about 130 s on a cold start and about 3 minutes (173 s) after 8 idle days. What it has fetched
+is kept for the next request. The cache is in memory, so a restart empties it.
 
 ## Event types
 

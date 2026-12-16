@@ -13,8 +13,8 @@ from urllib3.util.retry import Retry
 
 GET_TRIES = 3
 BACKOFF_SECONDS = 0.5  # urllib3: no wait before the first retry, then 1 s
-# Per try. A request can wait out two hung calls (child list, then a feed section) and still end
-# within two minutes, which is about what clients and proxies wait.
+# Per try. Two hung calls in a row (child list, then a feed section) take under two minutes; for the
+# worst case of a whole request see REQUEST_BUDGET_SECONDS in cache.py.
 GET_TIMEOUT_SECONDS = 15
 # A request does not sleep longer than this for a Retry-After; a longer one goes to the client
 # (503 + Retry-After) and pauses the cache refresh instead.
