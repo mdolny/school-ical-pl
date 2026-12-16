@@ -1,7 +1,7 @@
 """Feed filters from the query string (AC4.1, AC4.2): what a feed leaves out and whether it reminds.
 
-`types=exam,quiz,other,meeting,freeday` (events), `subjects=Name,Name` (both feeds),
-`cancelled=hide|show|strike` (timetable), `reminder=<days>d@<HH:MM>` (events). Other parameters are
+`types=exam,quiz,other,meeting,freeday` (events), `subjects=Name,Name` (every feed),
+`cancelled=hide|show|strike` (timetable), `reminder=<days>d@<HH:MM>` (events, homework). Other parameters are
 ignored. A `FeedFilter` is normalised and hashable, so it is also the key of a feed's cached copy.
 """
 
@@ -19,6 +19,7 @@ ENTRY_TYPES = frozenset({EXAM, QUIZ, OTHER})  # told apart by their Librus categ
 _APPLIES = {
     "calendar": ("subjects", "cancelled"),
     "events": ("types", "subjects", "reminder"),
+    "homework": ("subjects", "reminder"),
 }
 _PARAMETERS = ("types", "subjects", "cancelled", "reminder")
 MAX_SUBJECTS = 20
@@ -107,7 +108,7 @@ def _reminder(value: str) -> Reminder:
 
 
 def parse_filter(args: MultiDict[str, str], kind: str) -> FeedFilter:
-    """The filter of a `kind` feed ("calendar" or "events"). Raises `FilterError`."""
+    """The filter of a `kind` feed ("calendar", "events" or "homework"). Raises `FilterError`."""
     given: dict[str, str] = {}
     for name in _PARAMETERS:
         values = args.getlist(name)

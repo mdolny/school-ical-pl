@@ -77,7 +77,10 @@ def _lookup(
         return {}
 
 
-def get_lookups(rt: Runtime, login: str, reading: Reading) -> Lookups:
+def get_lookups(
+    rt: Runtime, login: str, reading: Reading, *, categories: bool = True
+) -> Lookups:
+    """The name tables; `categories=False` leaves out the one only HomeWorks entries need."""
     return Lookups(
         subjects=_lookup(rt, login, reading, "Subjects", "subjects", parse_subjects),
         users=_lookup(rt, login, reading, "Users", "users", parse_users),
@@ -88,5 +91,7 @@ def get_lookups(rt: Runtime, login: str, reading: Reading) -> Lookups:
             "HomeWorks/Categories",
             "homework categories",
             parse_hw_categories,
-        ),
+        )
+        if categories
+        else {},
     )

@@ -200,6 +200,9 @@ class Librus:
         self.add_api("ParentTeacherConferences", "api/ptc.json")
         self.add_api("SchoolFreeDays", "api/free_days.json")
 
+    def add_homework(self) -> None:
+        self.add_api("HomeWorkAssignments", "api/homework_assignments.json")
+
     def add_timetable(self, **kwargs) -> None:
         for week in WEEK_STARTS:
             self.mock.get(
@@ -220,6 +223,7 @@ class Librus:
         self.add_fresh_token()
         self.add_lookups()
         self.add_events()
+        self.add_homework()
         self.add_timetable()
 
     def calls_to(self, url_part: str) -> int:

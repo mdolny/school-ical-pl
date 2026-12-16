@@ -25,7 +25,7 @@ DEFAULT_UID_DOMAIN = "school-ical-pl.invalid"
 MIN_TOKEN_LENGTH = 32  # ACCESS_TOKEN: the secret behind every link (security M1)
 SHARED, PER_FEED = "shared", "per-feed"  # FEED_TOKENS_MODE
 V1, V2 = "v1", "v2"  # UID_SCHEME
-_REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events))=([1-9][0-9]{0,8})")
+_REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events|homework))=([1-9][0-9]{0,8})")
 
 # --- Librus portal constants (from szkolny-eu reverse engineering) ---
 PORTAL_AUTHORIZE = "https://portal.librus.pl/konto-librus/redirect/dru"
@@ -55,7 +55,7 @@ def _parse_revisions(value: str) -> dict[str, int]:
         if match is None or match[1] in revisions:
             raise ValueError(
                 f"FEED_TOKEN_REVISIONS: entry {number} is not a new "
-                "<feed_id>/<calendar|events>=<n>"
+                "<feed_id>/<calendar|events|homework>=<n>"
             )
         revisions[match[1]] = int(match[2])
     return revisions

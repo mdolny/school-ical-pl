@@ -12,6 +12,7 @@ from typing import Any
 from school_ical_pl.models import (
     Exam,
     FreeDay,
+    Homework,
     JsonObject,
     Lesson,
     Meeting,
@@ -51,6 +52,29 @@ def parse_exams(items: Iterable[JsonObject], window: Window) -> list[Exam]:
             )
         )
     return exams
+
+
+def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework]:
+    """The assignments due inside the window. The endpoint has not been seen live, so every field
+    but the due date may be missing or null.
+    """
+    assignments: list[Homework] = []
+    for item in items:
+        raw_date = item.get("DueDate")
+        due = parse_day(raw_date) if isinstance(raw_date, str) else None
+        if due is None or not window.contains(due):
+            continue
+        assignments.append(
+            Homework(
+                id=item.get("Id", 0),
+                due=due,
+                topic=str(item.get("Topic") or "").strip(),
+                text=str(item.get("Text") or "").strip(),
+                subject_id=(item.get("Subject") or {}).get("Id"),
+                teacher_id=(item.get("Teacher") or {}).get("Id"),
+            )
+        )
+    return assignments
 
 
 def parse_meetings(items: Iterable[JsonObject], window: Window) -> list[Meeting]:

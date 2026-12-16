@@ -77,6 +77,7 @@ def test_index_lists_every_child_with_feed_urls_that_carry_the_token(
             "feed_id": fid,
             "timetable_url": auth(f"/feeds/{fid}/calendar.ics"),
             "events_url": auth(f"/feeds/{fid}/events.ics"),
+            "homework_url": auth(f"/feeds/{fid}/homework.ics"),
         }
 
 

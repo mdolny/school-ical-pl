@@ -4,6 +4,9 @@
 
 ### Added
 
+- Homework feed, `/feeds/<feed_id>/homework.ics`: assignments on their due date. When Librus does
+  not offer the list (403/404) it holds one notice instead. Not verified against a live account.
+  In `per-feed` mode `/` shows its own link.
 - Feed filters in the query string: `types`, `subjects`, `cancelled=show|hide|strike`, and an
   opt-in `reminder` (for example `1d@18:00`). Unfiltered feeds are unchanged.
 

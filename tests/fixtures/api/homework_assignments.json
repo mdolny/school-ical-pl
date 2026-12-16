@@ -1,0 +1,62 @@
+{
+  "HomeWorkAssignments": [
+    {
+      "Id": 9001,
+      "Teacher": {
+        "Id": 201
+      },
+      "Subject": {
+        "Id": 101
+      },
+      "Date": "2026-03-02",
+      "DueDate": "2026-03-09",
+      "Topic": "Zadania ze strony 42",
+      "Text": "Rozwiąż zadania od pierwszego do czwartego."
+    },
+    {
+      "Id": 9002,
+      "Teacher": {
+        "Id": 203
+      },
+      "Date": "2026-03-03",
+      "DueDate": "2026-03-11",
+      "Topic": "Plakat o lesie",
+      "Text": "Format A3."
+    },
+    {
+      "Id": 9003,
+      "Teacher": {
+        "Id": 202
+      },
+      "Subject": {
+        "Id": 102
+      },
+      "Date": "2026-03-04",
+      "DueDate": "2026-03-06",
+      "Topic": "Notatka z lektury",
+      "Text": null
+    },
+    {
+      "Id": 9004,
+      "Teacher": {
+        "Id": 201
+      },
+      "Subject": {
+        "Id": 101
+      },
+      "Date": "2026-03-04",
+      "DueDate": "2026-05-20",
+      "Topic": "Poza oknem",
+      "Text": "Za daleko w przyszłości."
+    },
+    {
+      "Id": 9005,
+      "Teacher": {
+        "Id": 201
+      },
+      "Date": "2026-03-04",
+      "Topic": "Bez terminu",
+      "Text": "Nie trafia do kalendarza."
+    }
+  ]
+}

@@ -378,6 +378,8 @@ def test_health_shows_cache_age_and_breaker_state_without_secrets(
                 "timetable_age_seconds": 90,
                 "events_cached": False,
                 "events_age_seconds": None,
+                "homework_cached": False,
+                "homework_age_seconds": None,
             },
             LOGIN_2: {
                 "name": "Bartek Przykładowy",
@@ -385,6 +387,8 @@ def test_health_shows_cache_age_and_breaker_state_without_secrets(
                 "timetable_age_seconds": None,
                 "events_cached": False,
                 "events_age_seconds": None,
+                "homework_cached": False,
+                "homework_age_seconds": None,
             },
         },
     }

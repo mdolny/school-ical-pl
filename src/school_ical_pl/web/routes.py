@@ -17,7 +17,7 @@ from flask.typing import ResponseReturnValue
 from school_ical_pl.cache import Reading
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import RateLimited
-from school_ical_pl.feeds import get_events_ics, get_ics
+from school_ical_pl.feeds import get_events_ics, get_homework_ics, get_ics
 from school_ical_pl.filters import FeedFilter, FilterError, parse_filter
 from school_ical_pl.links import child_ref, feed_id, feed_token, token_matches
 from school_ical_pl.models import FeedCache
@@ -96,6 +96,7 @@ def _index_entry(settings: Settings, login: str, name: str) -> dict[str, str]:
         "feed_id": fid,
         "timetable_url": _feed_url(settings, fid, "calendar"),
         "events_url": _feed_url(settings, fid, "events"),
+        "homework_url": _feed_url(settings, fid, "homework"),
     }
 
 
@@ -136,15 +137,13 @@ def _unavailable(error: Exception) -> Response:
 @dataclass(frozen=True)
 class _Feed:
     build: Callable[[Runtime, str, Reading, FeedFilter], bytes]
-    last_good: Callable[[Runtime], dict[str, FeedCache]]
     label: str
 
 
 _FEEDS = {
-    "calendar": _Feed(get_ics, lambda rt: rt.state.caches, "Calendar"),
-    "events": _Feed(
-        get_events_ics, lambda rt: rt.state.event_caches, "Events calendar"
-    ),
+    "calendar": _Feed(get_ics, "Calendar"),
+    "events": _Feed(get_events_ics, "Events calendar"),
+    "homework": _Feed(get_homework_ics, "Homework calendar"),
 }
 
 
@@ -206,7 +205,7 @@ def _serve_feed(
         ref = child_ref(rt.settings, login)
         log.exception(f"{feed.label} build failed for {ref}")
         copy = (
-            feed.last_good(rt).get(login)
+            rt.state.feed_caches(kind).get(login)
             if feed_filter == FeedFilter()
             else rt.state.filtered.get((kind, login, feed_filter))
         )
@@ -222,7 +221,9 @@ def _serve_feed(
     return _ics_response(ics, {"Content-Disposition": disposition})
 
 
-@bp.route("/feeds/<feed_id>/<any(calendar, events):kind>.ics", endpoint="feed")
+@bp.route(
+    "/feeds/<feed_id>/<any(calendar, events, homework):kind>.ics", endpoint="feed"
+)
 def serve_feed(**args: str) -> ResponseReturnValue:
     def find(rt: Runtime) -> str | None:
         children = rt.state.children
@@ -246,11 +247,12 @@ def serve_alias(login: str, kind: str) -> ResponseReturnValue:
 
 def _child_health(rt: Runtime, login: str, name: str) -> dict[str, object]:
     health: dict[str, object] = {"name": name}
-    for feed, caches in (
-        ("timetable", rt.state.caches),
-        ("events", rt.state.event_caches),
+    for feed, kind in (
+        ("timetable", "calendar"),
+        ("events", "events"),
+        ("homework", "homework"),
     ):
-        last = _last_good(rt, caches.get(login))
+        last = _last_good(rt, rt.state.feed_caches(kind).get(login))
         health[f"{feed}_cached"] = last is not None
         health[f"{feed}_age_seconds"] = None if last is None else int(last[1])
     return health

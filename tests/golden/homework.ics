@@ -1,0 +1,31 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//school-ical-pl//0.0.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+NAME:Synergia Zadania - Ala Testowa
+X-WR-CALNAME:Synergia Zadania - Ala Testowa
+X-WR-TIMEZONE:Europe/Warsaw
+BEGIN:VEVENT
+SUMMARY:[Zadanie] Matematyka - Zadania ze strony 42
+DTSTART;VALUE=DATE:20260309
+DTSTAMP:20260304T090000Z
+UID:librus-homework-7000101-9001@school-ical-pl.invalid
+DESCRIPTION:Rozwiąż zadania od pierwszego do czwartego.\nNauczyciel: Zof
+ ia Wzorcowa
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Zadanie] Plakat o lesie
+DTSTART;VALUE=DATE:20260311
+DTSTAMP:20260304T090000Z
+UID:librus-homework-7000101-9002@school-ical-pl.invalid
+DESCRIPTION:Format A3.\nNauczyciel: Ewa Fikcyjna
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:[Zadanie] Język polski - Notatka z lektury
+DTSTART;VALUE=DATE:20260306
+DTSTAMP:20260304T090000Z
+UID:librus-homework-7000101-9003@school-ical-pl.invalid
+DESCRIPTION:Nauczyciel: Jan Przykładowy
+END:VEVENT
+END:VCALENDAR

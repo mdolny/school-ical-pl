@@ -1,4 +1,5 @@
-"""The two iCalendar feeds: the timetable and the events (exams, conferences, free days).
+"""The three iCalendar feeds: the timetable, the events (exams, conferences, free days) and the
+homework.
 
 The builders turn parsed models into events (`parse.py` does the JSON); nothing here reads raw dicts.
 The models come from the data cache (`cache.py`), so a feed is rendered anew on every request and
@@ -29,6 +30,7 @@ from school_ical_pl.models import (
     Exam,
     FeedCache,
     FreeDay,
+    Homework,
     JsonObject,
     Lesson,
     Lookups,
@@ -38,6 +40,7 @@ from school_ical_pl.models import (
 from school_ical_pl.parse import (
     parse_exams,
     parse_free_days,
+    parse_homework,
     parse_meetings,
     parse_timetable,
 )
@@ -115,7 +118,7 @@ def _cached(
     feed_filter: FeedFilter,
 ) -> bytes:
     """Build the feed and keep it as the last good one, dated by the oldest data in it."""
-    caches = rt.state.caches if kind == "calendar" else rt.state.event_caches
+    caches = rt.state.feed_caches(kind)
     plain = feed_filter == FeedFilter()
     if plain:
         caches.setdefault(login, FeedCache())
@@ -321,6 +324,134 @@ def get_events_ics(
 ) -> bytes:
     return _cached(
         rt, login, "events", build_events_ics, reading, feed_filter=feed_filter
+    )
+
+
+# ---------------------------------------------------------------------------
+# Homework calendar (assignments)
+# ---------------------------------------------------------------------------
+
+# Named by community clients; not verified against a live account.
+HOMEWORK_ENDPOINT = "HomeWorkAssignments"
+NOTICE_SUMMARY = "[Zadania] Zadania domowe są niedostępne"
+NOTICE_DESCRIPTION = (
+    "Librus nie udostępnia listy zadań domowych dla tego konta (może to być płatny "
+    "dodatek). Pozostałe kalendarze działają normalnie."
+)
+
+
+def _homework(rt: Runtime, login: str, reading: Reading) -> list[Homework] | None:
+    """The assignments, cached; None when the account has no such feature (403/404).
+
+    A 200 without the list raises: it must not pass for "no homework".
+    """
+
+    def load() -> list[Homework] | None:
+        try:
+            data = api_get(rt, login, HOMEWORK_ENDPOINT)
+        except FeatureUnavailable as e:
+            _log_unavailable_once(rt, login, HOMEWORK_ENDPOINT, e)
+            return None
+        if HOMEWORK_ENDPOINT not in data:
+            raise PortalChanged(f"API {HOMEWORK_ENDPOINT}: the list is missing")
+        items: list[JsonObject] = data[HOMEWORK_ENDPOINT]
+        ref = child_ref(rt.settings, login)
+        log.info(f"Fetched {len(items)} {HOMEWORK_ENDPOINT} for {ref}")
+        window = _window(rt.settings)
+        margin = timedelta(seconds=MAX_STALE_SECONDS, days=1)
+        return parse_homework(items, Window(window.start, window.end + margin))
+
+    return reading.get((login, HOMEWORK_ENDPOINT), rt.settings.cache_ttl, load)
+
+
+def _homework_event(
+    homework: Homework, lookups: Lookups, login: str, settings: Settings
+) -> ICalEvent:
+    subject = lookups.subjects.get(homework.subject_id, "")
+    teacher = lookups.users.get(homework.teacher_id, "")
+    title = " - ".join(part for part in (subject, homework.topic) if part)
+
+    ev = ICalEvent()
+    ev.add("uid", event_uid(settings, login, "homework", homework.id))
+    ev.add("summary", f"[Zadanie] {title}".rstrip())
+    ev.add("dtstart", homework.due)
+    desc_parts = [homework.text] if homework.text else []
+    if teacher:
+        desc_parts.append(f"Nauczyciel: {teacher}")
+    if desc_parts:
+        ev.add("description", "\n".join(desc_parts))
+    return ev
+
+
+def _unavailable_notice(login: str, settings: Settings) -> ICalEvent:
+    """The empty state: one event, today, so that the reader sees why nothing else is there."""
+    ev = ICalEvent()
+    ev.add("uid", event_uid(settings, login, "homework-notice", 0))
+    ev.add("summary", NOTICE_SUMMARY)
+    ev.add("dtstart", datetime.now(settings.tz).date())
+    ev.add("description", NOTICE_DESCRIPTION)
+    return ev
+
+
+def _wanted_homework(
+    assignments: list[Homework], lookups: Lookups, feed_filter: FeedFilter
+) -> list[Homework]:
+    """The assignments the subjects filter lets through.
+
+    One without a known subject is always kept: hiding homework is worse than showing too much.
+    When the subject names could not be loaded, the build fails rather than guess.
+    """
+    if feed_filter.subjects is None:
+        return assignments
+    if not lookups.subjects and any(x.subject_id for x in assignments):
+        raise LookupError("no subject names to filter by")
+    return [
+        x
+        for x in assignments
+        if x.subject_id not in lookups.subjects
+        or feed_filter.wants_subject(lookups.subjects[x.subject_id])
+    ]
+
+
+def _homework_events(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> list[ICalEvent]:
+    settings = rt.settings
+    assignments = _homework(rt, login, reading)
+    if assignments is None:
+        return [_unavailable_notice(login, settings)]
+    lookups = get_lookups(rt, login, reading, categories=False)
+    window = _window(settings)
+    in_window = [x for x in assignments if window.contains(x.due)]
+    events = [
+        _homework_event(x, lookups, login, settings)
+        for x in _wanted_homework(in_window, lookups, feed_filter)
+    ]
+    reminder = feed_filter.reminder
+    if reminder is None:
+        return events
+    return [
+        add_reminder(event, reminder.days_before, reminder.at, settings.tz)
+        for event in events
+    ]
+
+
+def build_homework_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
+    child_name = rt.state.children[login].name
+    events = _homework_events(rt, login, reading, feed_filter)
+    cal = new_calendar("Synergia Zadania", child_name, rt.settings.tz)
+    for event in events:
+        cal.add_component(event)
+    return to_ics(cal, reading.newest)
+
+
+def get_homework_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
+    return _cached(
+        rt, login, "homework", build_homework_ics, reading, feed_filter=feed_filter
     )
 
 

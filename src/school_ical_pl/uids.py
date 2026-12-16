@@ -17,7 +17,13 @@ from school_ical_pl.config import V1, Settings
 from school_ical_pl.models import Lesson
 
 # What v1 calls each kind of event.
-V1_PREFIXES = {"exam": "event", "meeting": "ptc", "freeday": "freeday"}
+V1_PREFIXES = {
+    "exam": "event",
+    "meeting": "ptc",
+    "freeday": "freeday",
+    "homework": "homework",
+    "homework-notice": "homework-notice",
+}
 
 
 def _sha1(text: str) -> str:
@@ -30,7 +36,7 @@ def _v2(settings: Settings, login: str, kind: str, upstream_id: str) -> str:
 
 
 def event_uid(settings: Settings, login: str, kind: str, item_id: int) -> str:
-    """The UID of an exam, meeting or free day (`kind`)."""
+    """The UID of an exam, meeting, free day, assignment or homework notice (`kind`)."""
     if settings.uid_scheme == V1:
         return f"librus-{V1_PREFIXES[kind]}-{login}-{item_id}@{settings.uid_domain}"
     return _v2(settings, login, kind, str(item_id))

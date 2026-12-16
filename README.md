@@ -17,6 +17,7 @@ and any other iCal-compatible app.
   class markers, and cancelled lesson filtering
 - **Events calendar** — exams (sprawdziany), quizzes (kartkówki), projects,
   parent-teacher conferences, and school free days
+- **Homework calendar** — assignments on their due date (where Librus offers the list)
 - Automatic token refresh and in-memory caching
 - Single-container Docker setup, built from source
 
@@ -62,7 +63,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret, at least 32 characters. Opens `/` and the `/health` details, and in `shared` mode every feed. Feed ids and per-feed tokens are derived from it, so changing it changes every feed URL. |
 | `FEED_TOKENS_MODE` | `per-feed` | `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. `shared`: every feed URL carries `ACCESS_TOKEN`. |
-| `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
+| `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events\|homework>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
 | `UID_SCHEME` | `v2` | How event UIDs are made. `v2`: hashes in which the child's login is not readable. `v1`: the older readable form, which includes the login. See [Event UIDs](#event-uids). |
@@ -74,6 +75,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `GET /?token=<ACCESS_TOKEN>` | `ACCESS_TOKEN` | Lists the children with their feed ids and feed URLs |
 | `GET /feeds/<feed_id>/calendar.ics?token=<TOKEN>` | the feed's | Timetable calendar for a child |
 | `GET /feeds/<feed_id>/events.ics?token=<TOKEN>` | the feed's | Events calendar (exams, meetings, free days) |
+| `GET /feeds/<feed_id>/homework.ics?token=<TOKEN>` | the feed's | Homework calendar (assignments on their due date) |
 | `GET /<login>/calendar.ics?token=<TOKEN>` | the feed's | Older address of the timetable, kept for existing subscriptions |
 | `GET /<login>/events.ics?token=<TOKEN>` | the feed's | Older address of the events calendar |
 | `GET /health` | none | Basic health check (returns `{"status":"ok"}`). Pass `?token=<ACCESS_TOKEN>` for login and breaker state and the age of each feed's data. |
@@ -83,7 +85,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 
 Feeds carry an `ETag` and `Cache-Control: private, max-age=900`; a request with a matching
 `If-None-Match` gets 304. While the service keeps running, the bytes change only when the data
-does.
+does (the homework feed's "not available" notice also moves to the current day).
 
 ## Calendar subscription
 
@@ -132,9 +134,9 @@ Add these to a feed URL, after the token, joined with `&`:
 | Parameter | Feed | Values |
 |---|---|---|
 | `types` | events | Any of `exam,quiz,other,meeting,freeday`, comma-separated. `exam` is a category named *sprawdzian*, *praca klasowa* or *klasówka*, `quiz` one named *kartkówka*, `other` every other homework entry. |
-| `subjects` | both | Subject names as Librus writes them, comma-separated, case ignored (up to 20). In the events feed, meetings and free days stay, and entries without a subject are left out. |
+| `subjects` | all three | Subject names as Librus writes them, comma-separated, case ignored (up to 20). In the events feed, meetings and free days stay, and entries without a subject are left out. In the homework feed, assignments without a known subject stay. |
 | `cancelled` | calendar | `hide` (default), `show` (marked `[Odwołane]`), `strike` (marked, and `STATUS:CANCELLED`). |
-| `reminder` | events | `<days>d@<HH:MM>`, 0 to 7 days before: `1d@18:00` is the day before at 18:00. Off by default. |
+| `reminder` | events, homework | `<days>d@<HH:MM>`, 0 to 7 days before: `1d@18:00` is the day before at 18:00. Off by default. |
 
 For example `…/events.ics?token=<TOKEN>&types=exam,quiz&reminder=1d@18:00`. An invalid value, a
 repeated parameter or one the feed does not take gets 400. Other parameters are ignored.
@@ -144,6 +146,19 @@ repeated parameter or one the feed does not take gets 400. Other parameters are 
   any app).
 - If Librus does not give the subject or category names a filter needs, the feed serves its last
   good copy of that filter, or answers 503, rather than leaving entries out.
+
+## Homework
+
+`homework.ics` holds one all-day event per assignment on its due date: subject, topic, description
+and teacher. The window is the same as for the events feed.
+
+If Librus refuses the list for your account (HTTP 403 or 404, for example a paid add-on), the feed
+holds a single notice dated today (*Zadania domowe są niedostępne*) and the other feeds keep
+working. Any other failure serves the last good copy or 503.
+
+**Not verified against a live account:** the endpoint (`HomeWorkAssignments`) and its fields come
+from community clients. The list may name no subject; the titles then have the topic only, and the
+`subjects` filter keeps those assignments.
 
 ## Event UIDs
 
@@ -166,7 +181,7 @@ knows the parent's email could guess.
 
 | Data | Kept for |
 |---|---|
-| Timetables, exams, meetings | `CACHE_TTL_SECONDS` (30 min) |
+| Timetables, exams, meetings, homework | `CACHE_TTL_SECONDS` (30 min) |
 | School free days, child list | 24 h |
 | Subject, teacher and category names | 4 h |
 
@@ -218,7 +233,7 @@ accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Libru
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
 (TTL, stale data, one fetch per key), `calendars.py`
 (calendar skeleton, event stamps, time zones, reminders), `filters.py` (feed filters from the query string), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
-(the two iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
+(the three iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
 the loopback check). `gunicorn.conf.py` runs that check when gunicorn starts.
 Importing the package reads no environment and starts nothing.
 

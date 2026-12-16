@@ -50,6 +50,18 @@ class Exam:
 
 
 @dataclass(frozen=True)
+class Homework:
+    """An assignment (HomeWorkAssignments) whose due date is inside the window."""
+
+    id: int
+    due: date
+    topic: str
+    text: str
+    subject_id: int | None  # the answer may not name a subject
+    teacher_id: int | None
+
+
+@dataclass(frozen=True)
 class Meeting:
     """A parent-teacher conference with a date inside the window."""
 

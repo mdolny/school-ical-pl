@@ -62,7 +62,8 @@ class State:
     # The last built feeds hold feed text and names of people, so they stay out of `repr` too.
     caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
     event_caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
-    # Filtered feeds, by (kind, login, filter); the two above hold the unfiltered ones.
+    homework_caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
+    # Filtered feeds, by (kind, login, filter); the three above hold the unfiltered ones.
     filtered: RecentFeeds = field(default_factory=RecentFeeds, repr=False)
     # Password-login breaker: consecutive refused logins, and the clock reading before which no
     # new login is tried (None while the breaker is closed).
@@ -71,6 +72,14 @@ class State:
     logins: int = 0  # successful password logins: has another thread just done one?
     # (login, endpoint) pairs that answered 403/404, so the reason is logged once.
     unavailable_logged: set[tuple[str, str]] = field(default_factory=set)
+
+    def feed_caches(self, kind: str) -> dict[str, FeedCache]:
+        """The last good unfiltered feeds of one kind, by login."""
+        return {
+            "calendar": self.caches,
+            "events": self.event_caches,
+            "homework": self.homework_caches,
+        }[kind]
 
 
 @dataclass

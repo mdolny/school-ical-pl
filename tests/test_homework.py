@@ -1,0 +1,302 @@
+"""The homework feed (T10, AC5.1 and AC5.2): assignments on their due date."""
+
+import dataclasses
+from datetime import date, timedelta
+
+import pytest
+import time_machine
+from conftest import API, FROZEN_NOW, LOGIN, TEST_SETTINGS, auth
+from icalendar import Calendar
+
+from school_ical_pl.links import feed_id
+from school_ical_pl.web.app import create_app
+
+ENDPOINT = "HomeWorkAssignments"
+FID = feed_id(TEST_SETTINGS, LOGIN)
+
+
+def _url(query="", kind="homework"):
+    return auth(f"/feeds/{FID}/{kind}.ics") + (f"&{query}" if query else "")
+
+
+def _get(client, query="", kind="homework", now=FROZEN_NOW):
+    with time_machine.travel(now, tick=False):
+        return client.get(_url(query, kind))
+
+
+def _events(response):
+    assert response.status_code == 200
+    return [c for c in Calendar.from_ical(response.data).walk() if c.name == "VEVENT"]
+
+
+def _summaries(response):
+    return [str(e["SUMMARY"]) for e in _events(response)]
+
+
+def _signed_in(librus):
+    librus.add_portal_login()
+    librus.add_portal_token()
+    librus.add_accounts()
+    librus.add_fresh_token()
+
+
+def _state(client):
+    return client.application.extensions["school_ical_pl"].state
+
+
+# --- Assignments ----------------------------------------------------------------------------------
+
+
+def test_assignments_are_all_day_events_on_their_due_date(client, librus):
+    librus.add_all()
+
+    events = {str(e["SUMMARY"]): e for e in _events(_get(client))}
+
+    # 9004 is due outside the window, 9005 has no due date.
+    assert set(events) == {
+        "[Zadanie] Matematyka - Zadania ze strony 42",
+        "[Zadanie] Plakat o lesie",
+        "[Zadanie] Język polski - Notatka z lektury",
+    }
+    maths = events["[Zadanie] Matematyka - Zadania ze strony 42"]
+    assert maths["DTSTART"].dt == date(2026, 3, 9)
+    assert str(maths["DESCRIPTION"]) == (
+        "Rozwiąż zadania od pierwszego do czwartego.\nNauczyciel: Zofia Wzorcowa"
+    )
+    polish = events["[Zadanie] Język polski - Notatka z lektury"]
+    assert str(polish["DESCRIPTION"]) == "Nauczyciel: Jan Przykładowy"
+
+
+@pytest.mark.parametrize(
+    "item,summary",
+    [
+        ({"Id": 1, "DueDate": "2026-03-05"}, "[Zadanie]"),
+        ({"Id": 1, "DueDate": "2026-03-05", "Topic": "  "}, "[Zadanie]"),
+        (
+            {"Id": 1, "DueDate": "2026-03-05", "Subject": None, "Teacher": None},
+            "[Zadanie]",
+        ),
+        ({"Id": 1, "DueDate": "2026-03-05", "Topic": 7}, "[Zadanie] 7"),
+    ],
+)
+def test_missing_or_odd_fields_do_not_break_the_feed(item, summary, client, librus):
+    _signed_in(librus)
+    librus.add_lookups()
+    librus.add_api(ENDPOINT, json={ENDPOINT: [item]})
+
+    assert _summaries(_get(client)) == [summary]
+
+
+@pytest.mark.parametrize("due", [None, "", "soon", 20260305])
+def test_an_assignment_without_a_usable_due_date_is_left_out(due, client, librus):
+    _signed_in(librus)
+    librus.add_lookups()
+    librus.add_api(ENDPOINT, json={ENDPOINT: [{"Id": 1, "DueDate": due}]})
+
+    assert _events(_get(client)) == []
+
+
+def test_no_assignments_is_an_empty_calendar_without_a_notice(client, librus):
+    _signed_in(librus)
+    librus.add_lookups()
+    librus.add_api(ENDPOINT, json={ENDPOINT: []})
+
+    assert _events(_get(client)) == []
+
+
+def test_the_list_is_cached_and_shared_by_filtered_feeds(client, librus):
+    librus.add_all()
+
+    for query in ("", "", "subjects=Matematyka", "reminder=1d@18:00"):
+        assert _get(client, query).status_code == 200
+
+    assert librus.calls_to(ENDPOINT) == 1
+    assert librus.calls_to("HomeWorks/Categories") == 0
+
+
+# --- Unavailable (403, 404) -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_without_the_feature_the_feed_holds_one_notice_for_today(
+    status, client, librus, caplog
+):
+    _signed_in(librus)
+    librus.add_api(ENDPOINT, status=status)
+
+    first = _get(client)
+    second = _get(client)
+
+    (notice,) = _events(first)
+    assert str(notice["SUMMARY"]) == "[Zadania] Zadania domowe są niedostępne"
+    assert notice["DTSTART"].dt == date(2026, 3, 4)
+    assert "Librus" in str(notice["DESCRIPTION"])
+    assert second.data == first.data
+    assert librus.calls_to(ENDPOINT) == 1
+    assert librus.calls_to("Subjects") == 0
+    assert caplog.text.count(f"{ENDPOINT} is not available") == 1
+
+
+def test_the_notice_moves_to_today_and_keeps_its_uid(client, librus):
+    _signed_in(librus)
+    librus.add_api(ENDPOINT, status=403)
+
+    (today,) = _events(_get(client))
+    (later,) = _events(_get(client, now=FROZEN_NOW + timedelta(days=3)))
+
+    assert later["DTSTART"].dt == date(2026, 3, 7)
+    assert later["UID"] == today["UID"]
+
+
+def test_the_notice_ignores_filters_and_reminders(client, librus):
+    _signed_in(librus)
+    librus.add_api(ENDPOINT, status=403)
+
+    (notice,) = _events(_get(client, "subjects=Matematyka&reminder=1d@18:00"))
+
+    assert notice.subcomponents == []
+
+
+def test_the_other_feeds_keep_working_without_the_feature(client, librus):
+    librus.add_api(ENDPOINT, status=403)
+    librus.add_all()
+
+    assert _summaries(_get(client)) == ["[Zadania] Zadania domowe są niedostępne"]
+    assert _events(_get(client, kind="calendar"))
+    assert _events(_get(client, kind="events"))
+
+
+# --- Failures -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer", [{"status": 500}, {"json": {"Status": "Disabled"}}, {"body": "<html>"}]
+)
+def test_a_failing_endpoint_is_a_503_and_never_an_empty_feed(answer, client, librus):
+    _signed_in(librus)
+    librus.add_lookups()
+    librus.add_api(ENDPOINT, **answer)
+
+    assert _get(client).status_code == 503
+
+
+def test_a_failure_after_a_good_answer_serves_the_old_data(client, librus, clock):
+    librus.add_all()
+    good = _get(client)
+    librus.mock.replace("GET", f"{API}/{ENDPOINT}", status=500)
+    clock.now += TEST_SETTINGS.cache_ttl + 1
+
+    stale = _get(client)
+
+    assert stale.data == good.data
+    assert stale.headers["Warning"].startswith("110")
+
+
+# --- Filters and reminders ------------------------------------------------------------------------
+
+
+def test_subjects_keeps_assignments_whose_subject_is_unknown(client, librus):
+    librus.add_all()
+
+    assert set(_summaries(_get(client, "subjects=matematyka"))) == {
+        "[Zadanie] Matematyka - Zadania ze strony 42",
+        "[Zadanie] Plakat o lesie",
+    }
+
+
+def test_subjects_without_subject_names_is_a_503_not_an_emptier_calendar(
+    client, librus
+):
+    _signed_in(librus)
+    librus.add_api("Subjects", status=500)
+    librus.add_api("Users", "api/users.json")
+    librus.add_homework()
+
+    assert _get(client, "subjects=Matematyka").status_code == 503
+    assert len(_events(_get(client))) == 3
+
+
+def test_a_reminder_rings_before_the_due_date(client, librus):
+    librus.add_all()
+
+    events = _events(_get(client, "reminder=1d@18:00"))
+
+    triggers = [alarm["TRIGGER"].dt for e in events for alarm in e.subcomponents]
+    assert triggers == [timedelta(hours=-6)] * 3
+
+
+@pytest.mark.parametrize("query", ["types=exam", "cancelled=show", "subjects="])
+def test_parameters_the_feed_does_not_take_are_a_400(query, client, librus):
+    response = _get(client, query)
+
+    assert response.status_code == 400
+    assert len(librus.mock.calls) == 0
+
+
+# --- Links, tokens, health ------------------------------------------------------------------------
+
+
+def test_the_index_lists_the_homework_feed_under_its_own_token(librus, clock):
+    settings = dataclasses.replace(TEST_SETTINGS, feed_tokens_mode="per-feed")
+    http = create_app(settings, clock=clock.monotonic).test_client()
+    librus.add_all()
+
+    with time_machine.travel(FROZEN_NOW, tick=False):
+        entry = http.get(auth("/")).get_json()["calendars"][LOGIN]
+        path, token = entry["homework_url"].split("?")
+        assert path == f"/feeds/{FID}/homework.ics"
+        assert http.get(entry["homework_url"]).status_code == 200
+        assert (
+            http.get(f"{path}?{entry['events_url'].split('?')[1]}").status_code == 401
+        )
+        other = entry["events_url"].split("?")[0]
+        assert http.get(f"{other}?{token}").status_code == 401
+
+
+def test_a_homework_link_can_be_revoked_on_its_own(librus, clock):
+    settings = dataclasses.replace(
+        TEST_SETTINGS,
+        feed_tokens_mode="per-feed",
+        token_revisions={f"{FID}/homework": 1},
+    )
+    before = dataclasses.replace(settings, token_revisions={})
+    old, new = (
+        create_app(s, clock=clock.monotonic).test_client() for s in (before, settings)
+    )
+    librus.add_all()
+
+    with time_machine.travel(FROZEN_NOW, tick=False):
+        url = old.get(auth("/")).get_json()["calendars"][LOGIN]["homework_url"]
+        assert new.get(url).status_code == 401
+
+
+def test_the_revision_setting_accepts_a_homework_feed():
+    from school_ical_pl.config import Settings
+
+    settings = Settings.from_env(
+        {
+            "LIBRUS_EMAIL": "parent@example.invalid",
+            "LIBRUS_PASS": "test-password",
+            "ACCESS_TOKEN": TEST_SETTINGS.access_token,
+            "FEED_TOKEN_REVISIONS": f"{FID}/homework=2",
+        }
+    )
+
+    assert settings.token_revisions == {f"{FID}/homework": 2}
+
+
+def test_there_is_no_address_with_the_login_for_the_new_feed(client, librus):
+    librus.add_all()
+
+    assert client.get(auth(f"/{LOGIN}/homework.ics")).status_code == 404
+
+
+def test_health_reports_the_homework_feed(client, librus):
+    librus.add_all()
+    _get(client)
+
+    child = client.get(auth("/health")).get_json()["children"][LOGIN]
+
+    assert child["homework_cached"] is True
+    assert child["homework_age_seconds"] == 0
+    assert _state(client).homework_caches[LOGIN].ics
