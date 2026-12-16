@@ -239,23 +239,17 @@ def test_the_code_is_exchanged_for_tokens_that_later_calls_use(
     assert timetable.headers["Authorization"] == "Bearer fake-api-token-ala"
 
 
-def test_login_works_without_a_csrf_meta_tag_and_sends_no_csrf_header(
+def test_a_login_page_without_a_csrf_token_is_a_changed_portal(
     client, librus, frozen_time, clock
 ):
     html = fixture_text("portal/authorize.html").replace(
         '<meta name="csrf-token" content="synthetic-csrf-token">', ""
     )
     librus.add_portal_login(authorize_html=html)
-    librus.add_portal_token()
-    librus.add_accounts()
 
-    assert client.get(auth("/")).status_code == 200
-    login = next(
-        c.request
-        for c in librus.mock.calls
-        if c.request.method == "POST" and "login/action" in c.request.url
-    )
-    assert "X-CSRF-TOKEN" not in login.headers
+    assert client.get(auth("/")).status_code == 503
+    assert librus.calls_to("login/action") == 0  # the password is not sent
+    assert client.application.extensions["school_ical_pl"].state.login_failures == 1
 
 
 def test_login_follows_several_http_redirects_before_the_app_redirect(

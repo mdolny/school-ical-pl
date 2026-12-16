@@ -11,6 +11,9 @@ import requests
 
 from school_ical_pl.models import JsonObject
 
+# The longest we obey a server's Retry-After; a larger value would take the feed out for too long.
+RETRY_AFTER_CAP = 3600
+
 
 class UpstreamError(Exception):
     """Base class: Librus did not give us what we asked for."""
@@ -26,6 +29,11 @@ class RateLimited(UpstreamUnavailable):
     def __init__(self, message: str, retry_after: int | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+    @property
+    def capped_retry_after(self) -> int | None:
+        """The hint to act on, at most `RETRY_AFTER_CAP`; None when there is no usable one."""
+        return min(self.retry_after, RETRY_AFTER_CAP) if self.retry_after else None
 
 
 class TokenExpired(UpstreamError):
@@ -58,7 +66,7 @@ def send(what: str, request: Callable[[], requests.Response]) -> requests.Respon
 
 def _retry_after(resp: requests.Response) -> int | None:
     value = resp.headers.get("Retry-After", "")
-    return int(value) if value.isdigit() else None
+    return int(value) if value.isascii() and value.isdigit() else None
 
 
 def check_status(resp: requests.Response, what: str) -> None:

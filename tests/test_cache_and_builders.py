@@ -185,14 +185,14 @@ def test_a_failed_lookup_leaves_events_without_that_name_and_is_not_retried_for_
 def test_a_failed_optional_part_of_the_events_feed_is_left_out_and_the_rest_is_kept(
     client, librus, frozen_time, clock
 ):
-    """Conferences and free days are optional (T4): losing them must not lose the exams."""
+    """Conferences and free days are optional (T4): an account without them still gets the exams."""
     librus.add_portal_login()
     librus.add_portal_token()
     librus.add_accounts()
     librus.add_fresh_token()
     librus.add_lookups()
     librus.add_api("HomeWorks", "api/homeworks.json")
-    librus.add_api("ParentTeacherConferences", status=500)
+    librus.add_api("ParentTeacherConferences", status=404)
     librus.add_api("SchoolFreeDays", status=403)
 
     response = _get(client, "events")

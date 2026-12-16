@@ -9,7 +9,16 @@ import logging
 
 import pytest
 import requests
-from conftest import API, GOLDEN, LOGIN, PORTAL, TOKEN_URL, auth, fixture_json
+from conftest import (
+    API,
+    GOLDEN,
+    LOGIN,
+    PORTAL,
+    TOKEN_URL,
+    auth,
+    fixture_json,
+    fixture_text,
+)
 from icalendar import Calendar
 from responses import matchers
 
@@ -593,3 +602,109 @@ def test_a_server_error_on_the_login_post_is_transient_and_not_a_refusal(
     state = _runtime(client).state
     assert state.login_failures == 0  # a 5xx is not "wrong password": no escalation
     assert state.login_blocked_until == clock.now + 60
+
+
+# --- Optional sections: only "you do not have this" (403/404) may drop one ---------------------------
+
+
+@pytest.mark.parametrize("endpoint", ["ParentTeacherConferences", "SchoolFreeDays"])
+@pytest.mark.parametrize(
+    "failure",
+    [{"status": 500}, {"status": 429}, {"body": requests.Timeout("slow")}],
+    ids=["500", "429", "timeout"],
+)
+def test_a_passing_failure_on_an_optional_section_is_not_cached_as_a_thinner_feed(
+    client, librus, frozen_time, clock, endpoint, failure
+):
+    librus.add_all()
+    good = _get(client, "events")
+    _expire_feed(clock)
+    librus.mock.replace("GET", f"{API}/{endpoint}", **failure)
+
+    stale = _get(client, "events")
+
+    assert stale.status_code == 200 and stale.data == good.data
+    assert stale.headers["Warning"].startswith("110")
+    assert _runtime(client).state.event_caches[LOGIN].ts < clock.now  # not re-cached
+
+
+def test_a_passing_failure_on_an_optional_section_with_no_good_feed_is_a_503(
+    client, librus, frozen_time, clock
+):
+    librus.add_all()
+    librus.mock.replace("GET", f"{API}/SchoolFreeDays", status=500)
+
+    assert _get(client, "events").status_code == 503
+    assert _runtime(client).state.event_caches[LOGIN].ics is None
+
+
+# --- 429 Retry-After is honoured, capped at one hour --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Retry-After": "120"}, "120"),
+        ({"Retry-After": "999999"}, "3600"),
+        ({"Retry-After": "0"}, "300"),
+        ({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, "300"),
+        ({}, "300"),
+    ],
+)
+def test_a_rate_limited_build_tells_clients_the_servers_retry_after(
+    client, librus, frozen_time, clock, headers, expected
+):
+    librus.add_portal_login()
+    librus.add_portal_token()
+    librus.add_accounts()
+    librus.add_fresh_token()
+    librus.mock.get(f"{API}/Timetables", status=429, headers=headers)
+
+    response = _get(client)
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == expected
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "pause"),
+    [("600", 600), ("999999", 3600), ("5", 60), (None, 60)],
+    ids=["honoured", "capped", "never-below-the-default", "no-header"],
+)
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("GET", f"{PORTAL}/konto-librus/redirect/dru"),
+        ("POST", f"{PORTAL}/konto-librus/login/action"),
+    ],
+    ids=["login-page", "login-post"],
+)
+def test_a_rate_limited_login_pauses_for_the_servers_retry_after(
+    client, librus, frozen_time, clock, method, url, retry_after, pause
+):
+    if method == "POST":
+        librus.mock.get(
+            f"{PORTAL}/konto-librus/redirect/dru",
+            body=fixture_text("portal/authorize.html"),
+        )
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    librus.mock.add(method, url, status=429, headers=headers)
+
+    response = client.get(auth(f"/{LOGIN}/calendar.ics"))
+
+    state = _runtime(client).state
+    assert state.login_blocked_until == clock.now + pause
+    assert state.login_failures == 0  # rate limited is not "refused": no escalation
+    assert response.headers["Retry-After"] == (
+        str(min(int(retry_after), 3600)) if retry_after else "300"
+    )
+
+
+def test_a_rate_limited_redirect_hop_is_not_a_changed_portal(
+    client, librus, frozen_time, clock
+):
+    librus.add_portal_login(first_location=f"{PORTAL}/konto-librus/busy")
+    librus.mock.get(f"{PORTAL}/konto-librus/busy", status=429)
+
+    assert client.get(auth("/")).status_code == 503
+    assert _runtime(client).state.login_failures == 0

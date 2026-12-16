@@ -26,6 +26,7 @@ from school_ical_pl.errors import (
     AuthFailed,
     CircuitOpen,
     PortalChanged,
+    RateLimited,
     TokenExpired,
     UpstreamUnavailable,
     check_status,
@@ -39,8 +40,8 @@ log = logging.getLogger(__name__)
 
 # Circuit breaker for password logins (architecture 3.2): after a login that is refused, or after a
 # portal that no longer looks right, the next attempts wait 15 min, then 1 h, then 6 h (the last
-# step repeats). A transient failure (timeout, 5xx) only pauses logins for a minute. A success
-# resets everything.
+# step repeats). A transient failure (timeout, 5xx, 429) only pauses logins: for a minute, or for a
+# longer Retry-After (capped). A success resets everything.
 BREAKER_STEPS = (15 * 60, 60 * 60, 6 * 3600)
 TRANSIENT_PAUSE = 60
 API_TOKEN_MAX_AGE = 5 * 3600  # refresh the child's API token every 5 h
@@ -74,17 +75,24 @@ class Runtime:
     state: State = field(default_factory=State, repr=False)
 
 
-def _login_form(session: requests.Session) -> tuple[str | None, dict[str, str]]:
+def _raise_if_busy(resp: requests.Response, what: str) -> None:
+    """429 and 5xx say nothing about the password or the portal's shape: raise them as transient."""
+    if resp.status_code == 429 or resp.status_code >= 500:
+        check_status(resp, what)
+
+
+def _login_form(session: requests.Session) -> tuple[str, dict[str, str]]:
     """Step 1: load the OAuth authorization page; return the CSRF token and the hidden form fields."""
     resp = send(
         "portal login page",
         lambda: session.get(PORTAL_AUTHORIZE, allow_redirects=True, timeout=30),
     )
-    if resp.status_code >= 500:
-        raise UpstreamUnavailable(f"portal login page: HTTP {resp.status_code}")
+    _raise_if_busy(resp, "portal login page")
     soup = BeautifulSoup(resp.text, "html.parser")
     csrf_meta = soup.find("meta", {"name": "csrf-token"})
-    csrf = str(csrf_meta["content"]) if isinstance(csrf_meta, Tag) else None
+    csrf = str(csrf_meta.get("content", "")) if isinstance(csrf_meta, Tag) else ""
+    if not csrf:
+        raise PortalChanged("portal login page: the CSRF token is missing")
     hidden = {
         str(inp["name"]): str(inp.get("value", ""))
         for inp in soup.find_all("input", {"type": "hidden"})
@@ -94,12 +102,10 @@ def _login_form(session: requests.Session) -> tuple[str | None, dict[str, str]]:
 
 
 def _post_credentials(
-    rt: Runtime, session: requests.Session, csrf: str | None, hidden: dict[str, str]
+    rt: Runtime, session: requests.Session, csrf: str, hidden: dict[str, str]
 ) -> requests.Response:
     """Step 2: POST credentials; auto-follow is off so the app:// redirect can be caught."""
-    login_hdrs = {"Referer": PORTAL_AUTHORIZE}
-    if csrf:
-        login_hdrs["X-CSRF-TOKEN"] = csrf
+    login_hdrs = {"Referer": PORTAL_AUTHORIZE, "X-CSRF-TOKEN": csrf}
     resp = send(
         "portal login",
         lambda: session.post(
@@ -114,16 +120,17 @@ def _post_credentials(
             timeout=30,
         ),
     )
-    if resp.status_code >= 500:
-        raise UpstreamUnavailable(f"portal login: HTTP {resp.status_code}")
+    _raise_if_busy(resp, "portal login")
     return resp
 
 
 def _hop(session: requests.Session, url: str) -> requests.Response:
-    return send(
+    resp = send(
         "portal redirect",
         lambda: session.get(url, allow_redirects=False, timeout=30),
     )
+    _raise_if_busy(resp, "portal redirect")
+    return resp
 
 
 def _follow_to_auth_code(session: requests.Session, resp: requests.Response) -> str:
@@ -208,8 +215,10 @@ def portal_auth(rt: Runtime) -> None:
         state.login_blocked_until = now + step
         log.error(f"Password login failed; no new attempt for {step} s")
         raise
-    except UpstreamUnavailable:
-        state.login_blocked_until = now + TRANSIENT_PAUSE
+    except UpstreamUnavailable as e:
+        hint = e.capped_retry_after if isinstance(e, RateLimited) else None
+        # Never shorter than the default pause: each early attempt sends the password again.
+        state.login_blocked_until = now + max(TRANSIENT_PAUSE, hint or 0)
         raise
     state.login_failures = 0
     state.login_blocked_until = None

@@ -12,7 +12,7 @@ from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
 from school_ical_pl.config import Settings
-from school_ical_pl.errors import FeatureUnavailable, PortalChanged, UpstreamError
+from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.models import (
     Exam,
     FeedCache,
@@ -53,10 +53,10 @@ def _fetch_items(
 ) -> list[JsonObject]:
     """The list under `endpoint` in the response.
 
-    A required section that cannot be fetched raises, so the build fails instead of producing a feed
-    with that section silently missing (the caller serves the stale feed or a 503). An optional
-    section is logged and left out; a 403/404 means the account has no such feature, which is
-    logged once per child and endpoint.
+    A section that cannot be fetched raises, so the build fails instead of producing a feed with
+    that section silently missing (the caller serves the stale feed or a 503). The one exception: a
+    403/404 on an optional section means the account has no such feature, so the section is left
+    out and that is logged once per child and endpoint.
     """
     try:
         data = api_get(rt, login, endpoint)
@@ -68,17 +68,12 @@ def _fetch_items(
             raise
         _log_unavailable_once(rt, login, endpoint, child_name, e)
         return []
-    except UpstreamError as e:
-        if required:
-            raise
-        log.warning(f"{endpoint} fetch failed for {child_name}: {e}")
-        return []
     log.info(f"Fetched {len(items)} {endpoint} for {child_name}")
     return items
 
 
 def _log_unavailable_once(
-    rt: Runtime, login: str, endpoint: str, child_name: str, error: UpstreamError
+    rt: Runtime, login: str, endpoint: str, child_name: str, error: FeatureUnavailable
 ) -> None:
     key = (login, endpoint)
     if key not in rt.state.unavailable_logged:

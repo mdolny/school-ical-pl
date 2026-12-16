@@ -7,6 +7,7 @@ from collections.abc import Callable
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from flask.typing import ResponseReturnValue
 
+from school_ical_pl.errors import RateLimited
 from school_ical_pl.feeds import get_cached_events_ics, get_cached_ics
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
@@ -67,17 +68,18 @@ def index() -> ResponseReturnValue:
     )
 
 
-# What an unavailable feed tells clients: ask again in five minutes.
+# What an unavailable feed tells clients: ask again in five minutes, unless Librus said otherwise.
 RETRY_AFTER_SECONDS = 300
 STALE_WARNING = '110 - "Response is stale"'
 _ICS_TYPE = "text/calendar; charset=utf-8"
 
 
-def _unavailable() -> Response:
+def _unavailable(error: Exception) -> Response:
+    hint = error.capped_retry_after if isinstance(error, RateLimited) else None
     return Response(
         "Service temporarily unavailable",
         status=503,
-        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        headers={"Retry-After": str(hint or RETRY_AFTER_SECONDS)},
     )
 
 
@@ -96,16 +98,16 @@ def _serve_feed(
     rt = _runtime()
     try:
         ensure_ready(rt)
-    except Exception:
+    except Exception as e:
         log.exception("Auth error")
-        return _unavailable()
+        return _unavailable(e)
 
     if login not in rt.state.children:
         return Response("Not found", status=404)
 
     try:
         ics = get_ics(rt, login)
-    except Exception:
+    except Exception as e:
         log.exception(f"{label} build failed for {login}")
         stale = _cached_ics(caches(rt), login)
         if stale:
@@ -113,7 +115,7 @@ def _serve_feed(
             return Response(
                 stale, mimetype=_ICS_TYPE, headers={"Warning": STALE_WARNING}
             )
-        return _unavailable()
+        return _unavailable(e)
 
     return Response(
         ics,
