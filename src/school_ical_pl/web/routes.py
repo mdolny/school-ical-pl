@@ -173,7 +173,8 @@ def _requested_filter(kind: str) -> FeedFilter:
     except UnicodeDecodeError:
         raise FilterError("query") from None
     pairs = parse_qsl(query, keep_blank_values=True, errors="replace")
-    return parse_filter(MultiDict(pairs), kind)
+    default_lang = _runtime().settings.feed_lang
+    return parse_filter(MultiDict(pairs), kind, default_lang)
 
 
 def _serve_feed(

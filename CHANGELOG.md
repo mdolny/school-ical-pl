@@ -4,6 +4,8 @@
 
 ### Added
 
+- English feed labels: `lang=en` on a feed URL, or `FEED_LANG=en` as the default. Polish stays the
+  default and its output is unchanged. Names that Librus sends are not translated.
 - Homework feed, `/feeds/<feed_id>/homework.ics`: assignments on their due date. When Librus does
   not offer the list (403/404) it holds one notice instead. Not verified against a live account.
   In `per-feed` mode `/` shows its own link.

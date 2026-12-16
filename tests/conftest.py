@@ -259,6 +259,7 @@ def load_app_copy(monkeypatch, clock: FakeClock, **env: str):
         "REQUIRE_AUTH",
         "FEED_TOKENS_MODE",
         "FEED_TOKEN_REVISIONS",
+        "FEED_LANG",
     ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():

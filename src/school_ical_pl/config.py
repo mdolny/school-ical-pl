@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from typing import NoReturn
 from zoneinfo import ZoneInfo
 
+from school_ical_pl.i18n import LANGUAGES, PL
+
 log = logging.getLogger(__name__)
 
 DEFAULT_CACHE_TTL_SECONDS = 1800
@@ -77,6 +79,7 @@ class Settings:
     feed_tokens_mode: str = PER_FEED
     # "<feed_id>/<kind>" -> how often that feed's link has been revoked
     token_revisions: Mapping[str, int] = field(default_factory=dict)
+    feed_lang: str = PL  # the labels of a feed asked for without `lang=`
 
     def __post_init__(self) -> None:
         if self.cache_ttl < MIN_CACHE_TTL_SECONDS:
@@ -101,6 +104,8 @@ class Settings:
             return f"UID_SCHEME must be {V1} or {V2}"
         if self.feed_tokens_mode not in (SHARED, PER_FEED):
             return f"FEED_TOKENS_MODE must be {SHARED} or {PER_FEED}"
+        if self.feed_lang not in LANGUAGES:
+            return f"FEED_LANG must be {' or '.join(LANGUAGES)}"
         if self.token_revisions and not self.access_token:
             return "FEED_TOKEN_REVISIONS needs ACCESS_TOKEN"
         if self.token_revisions and self.feed_tokens_mode != PER_FEED:
@@ -130,6 +135,7 @@ class Settings:
             uid_scheme=env.get("UID_SCHEME", V2),
             feed_tokens_mode=env.get("FEED_TOKENS_MODE", PER_FEED),
             token_revisions=revisions,
+            feed_lang=env.get("FEED_LANG", PL),
         )
         problem = settings.problem()
         if problem:

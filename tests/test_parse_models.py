@@ -123,7 +123,7 @@ def test_parse_meetings_defaults_and_window():
     )
     assert [m.id for m in meetings] == [0, 4]
     assert (meetings[0].topic, meetings[0].time, meetings[0].teacher_id) == (
-        "Zebranie z rodzicami",
+        None,
         "",
         None,
     )
@@ -153,7 +153,7 @@ def test_parse_free_days_overlap_and_default_end_date():
     )
     assert [f.id for f in free_days] == [5, 6]
     assert free_days[0].name == "Ferie"
-    assert free_days[1].name == "Dzień wolny"
+    assert free_days[1].name is None
     assert free_days[1].date_from == free_days[1].date_to == date(2026, 3, 5)
 
 

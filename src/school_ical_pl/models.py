@@ -67,7 +67,7 @@ class Meeting:
 
     id: int
     day: date
-    topic: str
+    topic: str | None  # None: the feed names it
     time: str
     teacher_id: int | None
 
@@ -79,7 +79,7 @@ class FreeDay:
     id: int
     date_from: date
     date_to: date
-    name: str
+    name: str | None  # None: the feed names it
 
 
 @dataclass(frozen=True)

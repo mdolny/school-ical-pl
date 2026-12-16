@@ -1,8 +1,9 @@
 """Feed filters from the query string (AC4.1, AC4.2): what a feed leaves out and whether it reminds.
 
 `types=exam,quiz,other,meeting,freeday` (events), `subjects=Name,Name` (every feed),
-`cancelled=hide|show|strike` (timetable), `reminder=<days>d@<HH:MM>` (events, homework). Other parameters are
-ignored. A `FeedFilter` is normalised and hashable, so it is also the key of a feed's cached copy.
+`cancelled=hide|show|strike` (timetable), `reminder=<days>d@<HH:MM>` (events, homework),
+`lang=pl|en` (every feed). Other parameters are ignored. A `FeedFilter` is normalised and hashable,
+so it is also the key of a feed's cached copy.
 """
 
 import re
@@ -12,16 +13,18 @@ from datetime import time
 
 from werkzeug.datastructures import MultiDict
 
+from school_ical_pl.i18n import LANGUAGES, PL
+
 HIDE, SHOW, STRIKE = "hide", "show", "strike"  # cancelled=
 EXAM, QUIZ, OTHER, MEETING, FREEDAY = "exam", "quiz", "other", "meeting", "freeday"
 TYPES = frozenset({EXAM, QUIZ, OTHER, MEETING, FREEDAY})
 ENTRY_TYPES = frozenset({EXAM, QUIZ, OTHER})  # told apart by their Librus category name
 _APPLIES = {
-    "calendar": ("subjects", "cancelled"),
-    "events": ("types", "subjects", "reminder"),
-    "homework": ("subjects", "reminder"),
+    "calendar": ("subjects", "cancelled", "lang"),
+    "events": ("types", "subjects", "reminder", "lang"),
+    "homework": ("subjects", "reminder", "lang"),
 }
-_PARAMETERS = ("types", "subjects", "cancelled", "reminder")
+_PARAMETERS = ("types", "subjects", "cancelled", "reminder", "lang")
 MAX_SUBJECTS = 20
 MAX_SUBJECT_LENGTH = 64
 _REMINDER = re.compile(r"([0-7])d@([01][0-9]|2[0-3]):([0-5][0-9])")
@@ -47,6 +50,7 @@ class FeedFilter:
     subjects: frozenset[str] | None = None  # normalised names; None: all of them
     cancelled: str = HIDE
     reminder: Reminder | None = None
+    lang: str | None = None  # None: the default language (FEED_LANG)
 
     def wants_type(self, kind: str) -> bool:
         return self.types is None or kind in self.types
@@ -111,7 +115,16 @@ def _reminder(value: str) -> Reminder:
     return Reminder(days, time(hour, minute))
 
 
-def parse_filter(args: MultiDict[str, str], kind: str) -> FeedFilter:
+def _lang(value: str, default: str) -> str | None:
+    """None for the default, so that asking for it by name is not a separate copy of the feed."""
+    if value not in LANGUAGES:
+        raise FilterError("lang")
+    return None if value == default else value
+
+
+def parse_filter(
+    args: MultiDict[str, str], kind: str, default_lang: str = PL
+) -> FeedFilter:
     """The filter of a `kind` feed ("calendar", "events" or "homework"). Raises `FilterError`."""
     given: dict[str, str] = {}
     for name in _PARAMETERS:
@@ -126,4 +139,5 @@ def parse_filter(args: MultiDict[str, str], kind: str) -> FeedFilter:
         subjects=_subjects(given["subjects"]) if "subjects" in given else None,
         cancelled=_cancelled(given.get("cancelled", HIDE)),
         reminder=_reminder(given["reminder"]) if "reminder" in given else None,
+        lang=_lang(given["lang"], default_lang) if "lang" in given else None,
     )

@@ -19,13 +19,16 @@ from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.filters import (
     ENTRY_TYPES,
+    EXAM,
     FREEDAY,
     HIDE,
     MEETING,
+    QUIZ,
     STRIKE,
     FeedFilter,
     entry_type,
 )
+from school_ical_pl.i18n import Labels, labels
 from school_ical_pl.links import child_ref
 from school_ical_pl.models import (
     Exam,
@@ -137,10 +140,22 @@ def _cached(
 # ---------------------------------------------------------------------------
 
 
+def _words(settings: Settings, feed_filter: FeedFilter) -> Labels:
+    return labels(feed_filter.lang or settings.feed_lang)
+
+
+def _category_word(exam: Exam, lookups: Lookups, words: Labels) -> str:
+    if exam.category_id not in lookups.hw_categories:
+        return words.event
+    name = lookups.hw_categories[exam.category_id]
+    kind = entry_type(name or "")
+    return {EXAM: words.exam, QUIZ: words.quiz}.get(kind) or name
+
+
 def _exam_event(
-    exam: Exam, lookups: Lookups, login: str, settings: Settings
+    exam: Exam, lookups: Lookups, login: str, settings: Settings, words: Labels
 ) -> ICalEvent:
-    cat_name = lookups.hw_categories.get(exam.category_id, "Wydarzenie")
+    cat_name = _category_word(exam, lookups, words)
     subj_name = lookups.subjects.get(exam.subject_id, "")
     teacher = lookups.users.get(exam.teacher_id, "")
 
@@ -172,24 +187,25 @@ def _exam_event(
     if exam.content:
         desc_parts.append(exam.content)
     if teacher:
-        desc_parts.append(f"Nauczyciel: {teacher}")
+        desc_parts.append(f"{words.teacher}: {teacher}")
     if cat_name:
-        desc_parts.append(f"Typ: {cat_name}")
+        desc_parts.append(f"{words.entry_type}: {cat_name}")
     if exam.lesson_no:
-        desc_parts.append(f"Lekcja nr: {exam.lesson_no}")
+        desc_parts.append(f"{words.lesson_number}: {exam.lesson_no}")
     if desc_parts:
         ev.add("description", "\n".join(desc_parts))
     return ev
 
 
 def _meeting_event(
-    meeting: Meeting, lookups: Lookups, login: str, settings: Settings
+    meeting: Meeting, lookups: Lookups, login: str, settings: Settings, words: Labels
 ) -> ICalEvent:
     teacher = lookups.users.get(meeting.teacher_id, "")
+    topic = words.meeting_topic if meeting.topic is None else meeting.topic
 
     ev = ICalEvent()
     ev.add("uid", event_uid(settings, login, "meeting", meeting.id))
-    ev.add("summary", f"[Zebranie] {meeting.topic}")
+    ev.add("summary", f"[{words.meeting}] {topic}")
 
     if meeting.time and meeting.time != "00:00:00":
         try:
@@ -204,21 +220,24 @@ def _meeting_event(
     else:
         ev.add("dtstart", meeting.day)
 
-    desc_parts = [meeting.topic]
+    desc_parts = [topic]
     if teacher:
-        desc_parts.append(f"Nauczyciel: {teacher}")
+        desc_parts.append(f"{words.teacher}: {teacher}")
     ev.add("description", "\n".join(desc_parts))
     return ev
 
 
-def _free_day_event(free_day: FreeDay, login: str, settings: Settings) -> ICalEvent:
+def _free_day_event(
+    free_day: FreeDay, login: str, settings: Settings, words: Labels
+) -> ICalEvent:
+    name = words.free_day_name if free_day.name is None else free_day.name
     ev = ICalEvent()
     ev.add("uid", event_uid(settings, login, "freeday", free_day.id))
-    ev.add("summary", f"[Wolne] {free_day.name}")
+    ev.add("summary", f"[{words.free_day}] {name}")
     ev.add("dtstart", free_day.date_from)
     # iCal all-day events: DTEND is exclusive, so add 1 day
     ev.add("dtend", free_day.date_to + timedelta(days=1))
-    ev.add("description", free_day.name)
+    ev.add("description", name)
     return ev
 
 
@@ -317,24 +336,25 @@ def build_events_ics(
         subject_ids=[exam.subject_id for exam in in_window],
         category_ids=[exam.category_id for exam in in_window],
     )
+    words = _words(settings, feed_filter)
     events = [
-        _exam_event(exam, lookups, login, settings)
+        _exam_event(exam, lookups, login, settings, words)
         for exam in _wanted_exams(in_window, lookups, feed_filter)
     ]
     if feed_filter.wants_type(MEETING):
         events += [
-            _meeting_event(meeting, lookups, login, settings)
+            _meeting_event(meeting, lookups, login, settings, words)
             for meeting in meetings
             if window.contains(meeting.day)
         ]
     if feed_filter.wants_type(FREEDAY):
         events += [
-            _free_day_event(free_day, login, settings)
+            _free_day_event(free_day, login, settings, words)
             for free_day in free_days
             if window.overlaps(free_day.date_from, free_day.date_to)
         ]
 
-    cal = new_calendar("Synergia Wydarzenia", child_name, settings.tz)
+    cal = new_calendar(words.events_calendar, child_name, settings.tz)
     reminder = feed_filter.reminder
     for event in events:
         if reminder:
@@ -357,11 +377,6 @@ def get_events_ics(
 
 # Named by community clients; not verified against a live account.
 HOMEWORK_ENDPOINT = "HomeWorkAssignments"
-NOTICE_SUMMARY = "[Zadania] Zadania domowe są niedostępne"
-NOTICE_DESCRIPTION = (
-    "Librus nie udostępnia listy zadań domowych dla tego konta (może to być płatny "
-    "dodatek). Pozostałe kalendarze działają normalnie."
-)
 
 
 def _homework(rt: Runtime, login: str, reading: Reading) -> list[Homework] | None:
@@ -389,7 +404,11 @@ def _homework(rt: Runtime, login: str, reading: Reading) -> list[Homework] | Non
 
 
 def _homework_event(
-    homework: Homework, lookups: Lookups, login: str, settings: Settings
+    homework: Homework,
+    lookups: Lookups,
+    login: str,
+    settings: Settings,
+    words: Labels,
 ) -> ICalEvent:
     subject = lookups.subjects.get(homework.subject_id, "")
     teacher = lookups.users.get(homework.teacher_id, "")
@@ -397,23 +416,23 @@ def _homework_event(
 
     ev = ICalEvent()
     ev.add("uid", event_uid(settings, login, "homework", homework.id))
-    ev.add("summary", f"[Zadanie] {title}".rstrip())
+    ev.add("summary", f"[{words.homework}] {title}".rstrip())
     ev.add("dtstart", homework.due)
     desc_parts = [homework.text] if homework.text else []
     if teacher:
-        desc_parts.append(f"Nauczyciel: {teacher}")
+        desc_parts.append(f"{words.teacher}: {teacher}")
     if desc_parts:
         ev.add("description", "\n".join(desc_parts))
     return ev
 
 
-def _unavailable_notice(login: str, settings: Settings) -> ICalEvent:
+def _unavailable_notice(login: str, settings: Settings, words: Labels) -> ICalEvent:
     """The empty state: one event, today, so that the reader sees why nothing else is there."""
     ev = ICalEvent()
     ev.add("uid", event_uid(settings, login, "homework-notice", 0))
-    ev.add("summary", NOTICE_SUMMARY)
+    ev.add("summary", words.notice_title)
     ev.add("dtstart", datetime.now(settings.tz).date())
-    ev.add("description", NOTICE_DESCRIPTION)
+    ev.add("description", words.notice_text)
     return ev
 
 
@@ -441,9 +460,10 @@ def _homework_events(
     rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
 ) -> list[ICalEvent]:
     settings = rt.settings
+    words = _words(settings, feed_filter)
     assignments = _homework(rt, login, reading)
     if assignments is None:
-        return [_unavailable_notice(login, settings)]
+        return [_unavailable_notice(login, settings, words)]
     window = _window(settings)
     in_window = [x for x in assignments if window.contains(x.due)]
     lookups = complete_lookups(
@@ -454,7 +474,7 @@ def _homework_events(
         subject_ids=[x.subject_id for x in in_window],
     )
     events = [
-        _homework_event(x, lookups, login, settings)
+        _homework_event(x, lookups, login, settings, words)
         for x in _wanted_homework(in_window, lookups, feed_filter)
     ]
     reminder = feed_filter.reminder
@@ -471,7 +491,8 @@ def build_homework_ics(
 ) -> bytes:
     child_name = rt.state.children[login].name
     events = _homework_events(rt, login, reading, feed_filter)
-    cal = new_calendar("Synergia Zadania", child_name, rt.settings.tz)
+    title = _words(rt.settings, feed_filter).homework_calendar
+    cal = new_calendar(title, child_name, rt.settings.tz)
     for event in events:
         cal.add_component(event)
     return to_ics(cal, reading.newest)
@@ -490,15 +511,17 @@ def get_homework_ics(
 # ---------------------------------------------------------------------------
 
 
-def _lesson_event(lesson: Lesson, uid: str, settings: Settings) -> ICalEvent:
+def _lesson_event(
+    lesson: Lesson, uid: str, settings: Settings, words: Labels
+) -> ICalEvent:
     ev = ICalEvent()
     ev.add("uid", uid)
-    summary = (
-        f"[Zastępstwo] {lesson.subject}" if lesson.substitution else lesson.subject
-    )
+    summary = lesson.subject
+    if lesson.substitution:
+        summary = f"[{words.substitution}] {lesson.subject}"
     if lesson.cancelled:
         # The label stays with `strike` too: not every calendar app shows STATUS.
-        summary = f"[Odwołane] {lesson.subject}"
+        summary = f"[{words.cancelled}] {lesson.subject}"
     ev.add("summary", summary)
     ev.add(
         "dtstart",
@@ -559,7 +582,8 @@ def build_ics(
         week_str = week_monday.strftime("%Y-%m-%d")
         lessons.extend(_week(rt, login, reading, week_str))
 
-    cal = new_calendar("Synergia", child_name, settings.tz)
+    words = _words(settings, feed_filter)
+    cal = new_calendar(words.timetable_calendar, child_name, settings.tz)
     uids = lesson_uids(lessons, settings, login)
     # UIDs come from the whole timetable, so a filter never changes them.
     for lesson, uid in zip(lessons, uids, strict=True):
@@ -567,7 +591,7 @@ def build_ics(
             continue
         if not feed_filter.wants_subject(lesson.subject):
             continue
-        event = _lesson_event(lesson, uid, settings)
+        event = _lesson_event(lesson, uid, settings, words)
         if lesson.cancelled and feed_filter.cancelled == STRIKE:
             event.add("status", "CANCELLED")
         cal.add_component(event)

@@ -90,7 +90,7 @@ def parse_meetings(items: Iterable[JsonObject], window: Window) -> list[Meeting]
             Meeting(
                 id=ptc.get("Id", 0),
                 day=day,
-                topic=ptc.get("Topic", "Zebranie z rodzicami"),
+                topic=ptc.get("Topic"),
                 time=ptc.get("Time", ""),
                 teacher_id=(ptc.get("Teacher") or {}).get("Id"),
             )
@@ -103,7 +103,7 @@ def parse_free_days(items: Iterable[JsonObject], window: Window) -> list[FreeDay
     for fd in items:
         raw_from = fd.get("DateFrom", "")
         raw_to = fd.get("DateTo", raw_from)
-        name = fd.get("Name", "Dzień wolny")
+        name = fd.get("Name")
         free_id = fd.get("Id", 0)
         if not raw_from:
             continue

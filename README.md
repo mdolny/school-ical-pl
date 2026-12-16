@@ -67,6 +67,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
 | `UID_SCHEME` | `v2` | How event UIDs are made. `v2`: hashes in which the child's login is not readable. `v1`: the older readable form, which includes the login. See [Event UIDs](#event-uids). |
+| `FEED_LANG` | `pl` | Language of the feed labels, `pl` or `en`, when a feed URL says nothing. See [Language](#language). |
 
 ## API endpoints
 
@@ -137,6 +138,7 @@ Add these to a feed URL, after the token, joined with `&`:
 | `subjects` | all three | Subject names as Librus writes them, comma-separated, case ignored (up to 20). In the events feed, meetings and free days stay, and entries without a subject are left out. In the homework feed, assignments without a known subject stay. |
 | `cancelled` | calendar | `hide` (default), `show` (marked `[Odwołane]`), `strike` (marked, and `STATUS:CANCELLED`). |
 | `reminder` | events, homework | `<days>d@<HH:MM>`, 0 to 7 days before: `1d@18:00` is the day before at 18:00. Off by default. |
+| `lang` | all three | `pl` or `en`, see [Language](#language). |
 
 For example `…/events.ics?token=<TOKEN>&types=exam,quiz&reminder=1d@18:00`. An invalid value, a
 repeated parameter or one the feed does not take gets 400. Other parameters are ignored.
@@ -149,6 +151,19 @@ repeated parameter or one the feed does not take gets 400. Other parameters are 
 - A subject or category that the list does not have yet is looked up again. If it is still not
   listed, the entry is kept whatever `types` or `subjects` say (except with no homework type
   chosen), and the log says `PORTAL_CHANGED`.
+
+## Language
+
+Feed labels are Polish by default. Add `lang=en` to a feed URL for English, or set `FEED_LANG=en` to
+make English the default; then `lang=pl` gives Polish. Anything else gets 400.
+
+Translated: the calendar name, the title tags (`[Zebranie]`/`[Meeting]`, `[Wolne]`/`[Day off]`,
+`[Zadanie]`/`[Homework]`, `[Odwołane]`/`[Cancelled]`, `[Zastępstwo]`/`[Substitute]`), the
+description labels, the homework "not available" notice, and reminder texts (they repeat the title).
+In English, exam categories read `Exam` and quiz categories `Quiz`.
+
+Not translated: subjects, teachers, topics, contents, names of free days, and other category names.
+The language changes no event UID, so switching it updates events instead of adding new ones.
 
 ## Homework
 
@@ -235,7 +250,7 @@ The events calendar includes the following, each prefixed with a tag:
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
 (TTL, stale data, one fetch per key), `calendars.py`
-(calendar skeleton, event stamps, time zones, reminders), `filters.py` (feed filters from the query string), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(calendar skeleton, event stamps, time zones, reminders), `filters.py` (feed filters from the query string), `i18n.py` (feed labels in Polish and English), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the three iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
 the loopback check). `gunicorn.conf.py` runs that check when gunicorn starts.
 Importing the package reads no environment and starts nothing.
