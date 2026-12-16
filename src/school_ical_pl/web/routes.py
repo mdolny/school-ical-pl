@@ -2,13 +2,14 @@
 
 import hmac
 import logging
+from collections.abc import Callable
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from flask.typing import ResponseReturnValue
 
 from school_ical_pl.feeds import get_cached_events_ics, get_cached_ics
 from school_ical_pl.models import FeedCache
-from school_ical_pl.portal import Runtime, ensure_ready, portal_auth
+from school_ical_pl.portal import Runtime, ensure_ready
 
 log = logging.getLogger(__name__)
 
@@ -66,74 +67,76 @@ def index() -> ResponseReturnValue:
     )
 
 
-@bp.route("/<login>/calendar.ics")
-def serve_ics(login: str) -> ResponseReturnValue:
+# What an unavailable feed tells clients: ask again in five minutes.
+RETRY_AFTER_SECONDS = 300
+STALE_WARNING = '110 - "Response is stale"'
+_ICS_TYPE = "text/calendar; charset=utf-8"
+
+
+def _unavailable() -> Response:
+    return Response(
+        "Service temporarily unavailable",
+        status=503,
+        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+    )
+
+
+def _serve_feed(
+    login: str,
+    get_ics: Callable[[Runtime, str], bytes],
+    caches: Callable[[Runtime], dict[str, FeedCache]],
+    filename: str,
+    label: str,
+) -> ResponseReturnValue:
+    """Serve one child's feed: fresh, else the last good one (stale), else 503. Never an empty one.
+
+    Recovery from an expired token (API token, then portal token, then password) happens inside
+    the API layer; a build that still fails here leaves the cache untouched.
+    """
     rt = _runtime()
     try:
         ensure_ready(rt)
     except Exception:
         log.exception("Auth error")
-        return Response("Service temporarily unavailable", status=503)
+        return _unavailable()
 
     if login not in rt.state.children:
         return Response("Not found", status=404)
 
     try:
-        ics = get_cached_ics(rt, login)
+        ics = get_ics(rt, login)
     except Exception:
-        log.exception(f"Calendar build failed for {login}")
-        try:  # re-auth once and retry
-            portal_auth(rt)
-            rt.state.caches.pop(login, None)
-            ics = get_cached_ics(rt, login)
-        except Exception:
-            log.exception(f"Calendar retry failed for {login}")
-            stale = _cached_ics(rt.state.caches, login)
-            if stale:
-                log.warning(f"Serving stale cache for {login}")
-                return Response(stale, mimetype="text/calendar; charset=utf-8")
-            return Response("Service temporarily unavailable", status=503)
+        log.exception(f"{label} build failed for {login}")
+        stale = _cached_ics(caches(rt), login)
+        if stale:
+            log.warning(f"Serving stale {label.lower()} cache for {login}")
+            return Response(
+                stale, mimetype=_ICS_TYPE, headers={"Warning": STALE_WARNING}
+            )
+        return _unavailable()
 
     return Response(
         ics,
-        mimetype="text/calendar; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{login}.ics"'},
+        mimetype=_ICS_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@bp.route("/<login>/calendar.ics")
+def serve_ics(login: str) -> ResponseReturnValue:
+    return _serve_feed(
+        login, get_cached_ics, lambda rt: rt.state.caches, f"{login}.ics", "Calendar"
     )
 
 
 @bp.route("/<login>/events.ics")
 def serve_events_ics(login: str) -> ResponseReturnValue:
-    rt = _runtime()
-    try:
-        ensure_ready(rt)
-    except Exception:
-        log.exception("Auth error")
-        return Response("Service temporarily unavailable", status=503)
-
-    if login not in rt.state.children:
-        return Response("Not found", status=404)
-
-    try:
-        ics = get_cached_events_ics(rt, login)
-    except Exception:
-        log.exception(f"Events calendar build failed for {login}")
-        try:  # re-auth once and retry
-            portal_auth(rt)
-            rt.state.event_caches.pop(login, None)
-            rt.state.lookups.pop(login, None)
-            ics = get_cached_events_ics(rt, login)
-        except Exception:
-            log.exception(f"Events retry failed for {login}")
-            stale = _cached_ics(rt.state.event_caches, login)
-            if stale:
-                log.warning(f"Serving stale events cache for {login}")
-                return Response(stale, mimetype="text/calendar; charset=utf-8")
-            return Response("Service temporarily unavailable", status=503)
-
-    return Response(
-        ics,
-        mimetype="text/calendar; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{login}-events.ics"'},
+    return _serve_feed(
+        login,
+        get_cached_events_ics,
+        lambda rt: rt.state.event_caches,
+        f"{login}-events.ics",
+        "Events calendar",
     )
 
 

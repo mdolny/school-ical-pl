@@ -1,7 +1,7 @@
 """Failure handling and malformed upstream data, as the unchanged app.py deals with them today."""
 
 import pytest
-from conftest import API, LOGIN, PORTAL, auth
+from conftest import API, LOGIN, PORTAL, auth, fixture_json
 from icalendar import Calendar
 
 
@@ -33,7 +33,7 @@ def test_a_relative_redirect_in_the_login_chain_is_a_503(
 
 
 @pytest.mark.parametrize("feed", ["calendar", "events"])
-def test_when_a_build_raises_the_route_logs_in_once_more_and_then_answers_503(
+def test_when_the_api_token_cannot_be_fetched_the_answer_is_503_without_a_second_login(
     client, librus, frozen_time, clock, feed
 ):
     _signed_in(librus, fresh_token=False)
@@ -48,29 +48,35 @@ def test_when_a_build_raises_the_route_logs_in_once_more_and_then_answers_503(
         503,
         "Service temporarily unavailable",
     )
-    assert (
-        librus.calls_to("login/action") == 2
-    )  # the original sign-in and the retry (architecture F2/F3)
+    assert response.headers["Retry-After"] == "300"
+    # A 5xx says nothing about the password: no retry login (F3; it used to log in twice).
+    assert librus.calls_to("login/action") == 1
 
 
 @pytest.mark.parametrize("feed", ["calendar", "events"])
-def test_when_the_retry_login_works_the_feed_is_built_on_the_second_try(
+def test_the_next_request_after_a_failed_token_fetch_tries_again_and_works(
     client, librus, frozen_time, clock, feed
 ):
     _signed_in(librus)
     librus.add_lookups()
     librus.add_events()
     librus.add_timetable()
-    # The first token request fails, the second (after the retry login) succeeds.
+    # The first token request fails, the second succeeds.
     librus.mock.replace(
         "GET", f"{PORTAL}/api/v3/SynergiaAccounts/fresh/{LOGIN}", status=500
     )
+    assert client.get(auth(f"/{LOGIN}/{feed}.ics")).status_code == 503
     librus.add_fresh_token()
+    librus.mock.replace(
+        "GET",
+        f"{PORTAL}/api/v3/SynergiaAccounts/fresh/{LOGIN}",
+        json=fixture_json(f"portal/fresh_{LOGIN}.json"),
+    )
 
     response = client.get(auth(f"/{LOGIN}/{feed}.ics"))
 
     assert response.status_code == 200
-    assert librus.calls_to("login/action") == 2
+    assert librus.calls_to("login/action") == 1
 
 
 def test_failed_users_and_categories_lookups_leave_teachers_and_categories_out(

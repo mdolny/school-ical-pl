@@ -16,7 +16,9 @@ class Child:
 
     name: str
     api_token: str | None = field(default=None, repr=False)
-    api_token_ts: float = 0.0
+    api_token_ts: float | None = (
+        None  # None until the first token; not 0.0, which a young monotonic clock would read as fresh
+    )
 
 
 @dataclass(frozen=True)
@@ -86,13 +88,13 @@ class Lesson:
 
 @dataclass
 class Lookups:
-    """Names behind the ids in the events feed. `ts` is the clock reading of the last refresh."""
+    """Names behind the ids in the events feed. `ts` is the clock reading of the last refresh (None: never loaded)."""
 
     # Keys are ids from the API; an item with no id looks up None, so None is a valid key here.
     subjects: dict[int | None, str] = field(default_factory=dict)
     users: dict[int | None, str] = field(default_factory=dict)
     hw_categories: dict[int | None, str] = field(default_factory=dict)
-    ts: float = 0.0
+    ts: float | None = None  # None until the first load
 
 
 @dataclass

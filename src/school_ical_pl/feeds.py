@@ -12,6 +12,7 @@ from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
 from school_ical_pl.config import Settings
+from school_ical_pl.errors import FeatureUnavailable, PortalChanged, UpstreamError
 from school_ical_pl.models import (
     Exam,
     FeedCache,
@@ -48,17 +49,41 @@ def _new_calendar(
 
 
 def _fetch_items(
-    api_token: str | None, endpoint: str, child_name: str
+    rt: Runtime, login: str, endpoint: str, child_name: str, *, required: bool
 ) -> list[JsonObject]:
-    """The list under `endpoint` in the response; any failure is logged and gives an empty list."""
+    """The list under `endpoint` in the response.
+
+    A required section that cannot be fetched raises, so the build fails instead of producing a feed
+    with that section silently missing (the caller serves the stale feed or a 503). An optional
+    section is logged and left out; a 403/404 means the account has no such feature, which is
+    logged once per child and endpoint.
+    """
     try:
-        data = api_get(api_token, endpoint)
+        data = api_get(rt, login, endpoint)
+        if required and endpoint not in data:
+            raise PortalChanged(f"API {endpoint}: the key {endpoint!r} is missing")
         items: list[JsonObject] = data.get(endpoint, [])
-        log.info(f"Fetched {len(items)} {endpoint} for {child_name}")
-    except Exception as e:
-        log.warning(f"{endpoint} fetch failed for {child_name}: {e}", exc_info=True)
-        items = []
+    except FeatureUnavailable as e:
+        if required:
+            raise
+        _log_unavailable_once(rt, login, endpoint, child_name, e)
+        return []
+    except UpstreamError as e:
+        if required:
+            raise
+        log.warning(f"{endpoint} fetch failed for {child_name}: {e}")
+        return []
+    log.info(f"Fetched {len(items)} {endpoint} for {child_name}")
     return items
+
+
+def _log_unavailable_once(
+    rt: Runtime, login: str, endpoint: str, child_name: str, error: UpstreamError
+) -> None:
+    key = (login, endpoint)
+    if key not in rt.state.unavailable_logged:
+        rt.state.unavailable_logged.add(key)
+        log.warning(f"{endpoint} is not available for {child_name}: {error}")
 
 
 def _cached(
@@ -180,7 +205,7 @@ def _window(settings: Settings) -> Window:
 
 
 def build_events_ics(rt: Runtime, login: str) -> bytes:
-    api_token = get_api_token(rt, login)
+    get_api_token(rt, login)
     child_name = rt.state.children[login].name
     lookups = get_lookups(rt, login)
     settings = rt.settings
@@ -191,17 +216,19 @@ def build_events_ics(rt: Runtime, login: str) -> bytes:
     window = _window(settings)
 
     # --- 1. HomeWorks (exams, quizzes, projects, etc.) ---
-    homeworks = _fetch_items(api_token, "HomeWorks", child_name)
+    homeworks = _fetch_items(rt, login, "HomeWorks", child_name, required=True)
     for exam in parse_exams(homeworks, window):
         cal.add_component(_exam_event(exam, lookups, login, settings))
 
     # --- 2. ParentTeacherConferences ---
-    conferences = _fetch_items(api_token, "ParentTeacherConferences", child_name)
+    conferences = _fetch_items(
+        rt, login, "ParentTeacherConferences", child_name, required=False
+    )
     for meeting in parse_meetings(conferences, window):
         cal.add_component(_meeting_event(meeting, lookups, login, settings))
 
     # --- 3. SchoolFreeDays ---
-    free_days = _fetch_items(api_token, "SchoolFreeDays", child_name)
+    free_days = _fetch_items(rt, login, "SchoolFreeDays", child_name, required=False)
     for free_day in parse_free_days(free_days, window):
         cal.add_component(_free_day_event(free_day, login, settings))
 
@@ -246,29 +273,23 @@ def _lesson_event(lesson: Lesson, login: str, settings: Settings) -> ICalEvent:
     return ev
 
 
-def _fetch_week(
-    api_token: str | None, week_str: str, week_offset: int, child_name: str
-) -> list[Lesson] | None:
-    """The lessons of one week, or None (logged) when the request fails.
+def _fetch_week(rt: Runtime, login: str, week_str: str) -> list[Lesson]:
+    """The lessons of one week. A week that cannot be fetched raises: a timetable with a hole in it
+    is worse than the last good one.
 
-    Parsing happens outside the `try`: a response that arrives but holds a null `Timetable` must
-    still raise, as it always did, and not be mistaken for a failed request.
+    Parsing happens after the fetch: a response that arrives but holds a null `Timetable` still
+    raises (AttributeError), as it always did.
     """
+    data = api_get(rt, login, f"Timetables?weekStart={week_str}")
     try:
-        timetable: JsonObject = api_get(api_token, f"Timetables?weekStart={week_str}")[
-            "Timetable"
-        ]
-    except Exception as e:
-        log.warning(
-            f"Timetable week+{week_offset} failed for {child_name}: {e}",
-            exc_info=True,
-        )
-        return None
+        timetable: JsonObject = data["Timetable"]
+    except KeyError:
+        raise PortalChanged("API Timetables: the key 'Timetable' is missing") from None
     return parse_timetable(timetable)
 
 
 def build_ics(rt: Runtime, login: str) -> bytes:
-    api_token = get_api_token(rt, login)
+    get_api_token(rt, login)
     child_name = rt.state.children[login].name
     settings = rt.settings
 
@@ -281,10 +302,7 @@ def build_ics(rt: Runtime, login: str) -> bytes:
     for week_offset in range(settings.weeks_ahead):
         week_monday = monday + timedelta(weeks=week_offset)
         week_str = week_monday.strftime("%Y-%m-%d")
-        lessons = _fetch_week(api_token, week_str, week_offset, child_name)
-        if lessons is None:
-            continue
-        for lesson in lessons:
+        for lesson in _fetch_week(rt, login, week_str):
             cal.add_component(_lesson_event(lesson, login, settings))
 
     ics: bytes = cal.to_ical()

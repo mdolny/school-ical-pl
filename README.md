@@ -120,9 +120,14 @@ The events calendar includes the following, each prefixed with a tag:
 `app.py` is a thin entry point (`gunicorn app:app`); the code is in `src/school_ical_pl/`:
 `config.py` (Settings from the environment, Librus constants), `portal.py` (portal login, tokens, child
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
-`models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+`errors.py` (the error classes and the HTTP-status mapping), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the two iCalendar builders, which consume the models), `web/` (`create_app` factory and routes).
 Importing the package reads no environment and starts nothing.
+
+Failure handling: an upstream error never produces an empty calendar. A feed that cannot be built is
+served from the last good copy (with a `Warning: 110` header) or answered with 503 and `Retry-After: 300`.
+A 401 first renews the API token, then the portal token, and only then logs in with the password;
+password logins back off 15 min, 1 h, then 6 h after a refusal (60 s after a timeout or 5xx).
 
 Types are checked in CI with `mypy --strict src/school_ical_pl` (pinned in the `dev` group of `pyproject.toml`).
 

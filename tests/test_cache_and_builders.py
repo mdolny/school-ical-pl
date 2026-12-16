@@ -182,29 +182,30 @@ def test_a_failed_lookup_leaves_events_without_that_name_and_is_not_retried_for_
     assert librus.calls_to("/Subjects") == 1
 
 
-def test_a_failed_part_of_the_events_feed_is_skipped_and_the_other_parts_are_kept(
+def test_a_failed_optional_part_of_the_events_feed_is_left_out_and_the_rest_is_kept(
     client, librus, frozen_time, clock
 ):
+    """Conferences and free days are optional (T4): losing them must not lose the exams."""
     librus.add_portal_login()
     librus.add_portal_token()
     librus.add_accounts()
     librus.add_fresh_token()
     librus.add_lookups()
-    librus.add_api("HomeWorks", status=500)
-    librus.add_api("ParentTeacherConferences", "api/ptc.json")
-    librus.add_api("SchoolFreeDays", status=500)
+    librus.add_api("HomeWorks", "api/homeworks.json")
+    librus.add_api("ParentTeacherConferences", status=500)
+    librus.add_api("SchoolFreeDays", status=403)
 
-    uids = [str(e["UID"]) for e in _events(_get(client, "events").data)]
+    response = _get(client, "events")
 
-    assert [u.split("@")[0] for u in uids] == [
-        "librus-ptc-7000101-6001",
-        "librus-ptc-7000101-6002",
-    ]
+    kinds = {str(e["UID"]).split("-")[1] for e in _events(response.data)}
+    assert response.status_code == 200
+    assert kinds == {"event"}  # exams only: no ptc, no freeday
 
 
-def test_a_failed_week_is_skipped_and_the_other_weeks_are_kept(
+def test_a_failed_week_fails_the_build_and_nothing_is_cached(
     client, librus, frozen_time, clock
 ):
+    """A timetable with a hole is worse than the last good one (T4); see test_reliability.py."""
     from conftest import API, WEEK_STARTS, fixture_json
     from responses import matchers
 
@@ -224,13 +225,12 @@ def test_a_failed_week_is_skipped_and_the_other_weeks_are_kept(
             **kwargs,
         )
 
-    starts = [
-        e["DTSTART"].dt.strftime("%Y-%m-%d")
-        for e in _events(_get(client, "calendar").data)
-    ]
+    response = client.get(auth(f"/{LOGIN}/calendar.ics"))
 
-    assert "2026-03-09" not in starts and "2026-03-13" not in starts
-    assert "2026-03-02" in starts and "2026-03-24" in starts
+    assert response.status_code == 503
+    assert (
+        client.application.extensions["school_ical_pl"].state.caches[LOGIN].ics is None
+    )
 
 
 # --- Builder rules (what the golden files show, one rule at a time) -----------------------------------
