@@ -5,8 +5,8 @@
   LIBRUS_EMAIL and the child is the login; neither is readable in the UID. It is not keyed with
   ACCESS_TOKEN, so changing the token keeps every UID.
 
-The API gives timetable lessons no id, so their upstream id is the date, the lesson number and the
-discriminator (subject and teacher).
+The API gives timetable lessons no id, so their upstream id is the date and the lesson number, plus
+the discriminator (subject and teacher) when lessons share that slot.
 """
 
 import hashlib
@@ -58,32 +58,24 @@ def _numbered(keys: Sequence[str], separator: str) -> list[str]:
     return numbered
 
 
-def _v1_lesson_uids(
-    lessons: Sequence[Lesson], settings: Settings, login: str
-) -> list[str]:
-    """A lesson alone in its slot (date and lesson number) keeps the UID subscribers already have.
+def _lesson_keys(lessons: Sequence[Lesson], separator: str) -> list[str]:
+    """Date and lesson number; lessons that share a slot, as group splits do, add the discriminator.
 
-    Lessons that share a slot, as group splits do, also get their discriminator.
+    So a substitute teacher keeps the UID of a lesson that is alone in its slot.
     """
     slots = Counter((lesson.date_key, lesson.number) for lesson in lessons)
     keys: list[str] = []
     for lesson in lessons:
-        key = f"librus-{login}-{lesson.date_key}-{lesson.number}"
+        key = f"{lesson.date_key}{separator}{lesson.number}"
         if slots[lesson.date_key, lesson.number] > 1:
-            key = f"{key}-{_discriminator(lesson, '-')}"
+            key = f"{key}{separator}{_discriminator(lesson, separator)}"
         keys.append(key)
-    return [f"{key}@{settings.uid_domain}" for key in _numbered(keys, "-")]
+    return _numbered(keys, separator)
 
 
 def lesson_uids(lessons: Sequence[Lesson], settings: Settings, login: str) -> list[str]:
-    """One UID per lesson, in the same order.
-
-    A v2 UID depends on its own lesson only, so it survives a change in the rest of the slot.
-    """
+    """One UID per lesson, in the same order."""
     if settings.uid_scheme == V1:
-        return _v1_lesson_uids(lessons, settings, login)
-    keys = [
-        f"{lesson.date_key}|{lesson.number}|{_discriminator(lesson, '|')}"
-        for lesson in lessons
-    ]
-    return [_v2(settings, login, "lesson", key) for key in _numbered(keys, "|")]
+        keys = _lesson_keys(lessons, "-")
+        return [f"librus-{login}-{key}@{settings.uid_domain}" for key in keys]
+    return [_v2(settings, login, "lesson", key) for key in _lesson_keys(lessons, "|")]

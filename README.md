@@ -65,7 +65,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
-| `UID_SCHEME` | `v2` | How event UIDs are made. `v2`: opaque hashes without the child's login or name. `v1`: the older readable form, which includes the login. See [Event UIDs](#event-uids). |
+| `UID_SCHEME` | `v2` | How event UIDs are made. `v2`: hashes in which the child's login is not readable. `v1`: the older readable form, which includes the login. See [Event UIDs](#event-uids). |
 
 ## API endpoints
 
@@ -128,12 +128,19 @@ the container, so it does not start with `REQUIRE_AUTH=false`. Other WSGI server
 ## Event UIDs
 
 Calendar apps tell events apart by their UID. In `v2` it is a SHA-1 hash of the parent's email
-(`LIBRUS_EMAIL`), the child, the kind of event and the Librus id, followed by `@UID_DOMAIN`. Timetable
-lessons have no id, so their date, lesson number, subject and teacher are hashed instead: a
-substitute teacher gives the lesson a new UID. Changing `LIBRUS_EMAIL` changes every `v2` UID.
+(`LIBRUS_EMAIL`), the child's login, the kind of event and the Librus id, followed by `@UID_DOMAIN`.
+Timetable lessons have no id, so their date and lesson number are hashed instead, plus subject and
+teacher when lessons share a slot.
 
-**Upgrading:** `v2` is the default. Set `UID_SCHEME=v1` to keep existing events; otherwise calendar
-apps replace every event once.
+**UIDs are not secret.** The login is not readable in them, but it is a hashed input that someone who
+knows the parent's email could guess.
+
+**Upgrading:** `v2` is the default. To keep existing events, set `UID_SCHEME=v1` and keep the same
+`UID_DOMAIN`; otherwise calendar apps replace every event once. In `v2`:
+
+- changing `LIBRUS_EMAIL` (or `UID_DOMAIN`) re-creates every event;
+- a substitute teacher in a parallel lesson (one of several in a slot) changes its UID;
+- cancelling one of two parallel lessons changes the UID of the other.
 
 ## Caching
 

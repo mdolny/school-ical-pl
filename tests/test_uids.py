@@ -71,14 +71,36 @@ def test_an_event_uid_is_the_hash_of_account_child_kind_and_upstream_id(kind):
     assert uid == f"{_sha1(f'parent@example.invalid|{LOGIN}|{kind}|5001')}@{DOMAIN}"
 
 
-def test_a_lesson_uid_hashes_the_slot_and_the_discriminator():
-    with_ids = _v2(_lesson(number=3, subject_id=11, teacher_id=21))
-    without_ids = _v2(_lesson(number=3))
+def test_a_lesson_alone_in_its_slot_hashes_the_date_and_number_only():
+    slot = f"parent@example.invalid|{LOGIN}|lesson|2026-03-04|3"
+
+    uid = _v2(_lesson(number=3, subject_id=11, teacher_id=21))
+
+    assert uid == [f"{_sha1(slot)}@{DOMAIN}"]
+
+
+def test_parallel_lessons_add_the_subject_and_teacher():
+    with_ids = _v2(
+        _lesson(number=3, subject_id=11, teacher_id=21),
+        _lesson(number=3, subject_id=11, teacher_id=22),
+    )
+    without_ids = _v2(_lesson(number=3), _lesson(teacher="Ewa B", number=3))
 
     slot = f"parent@example.invalid|{LOGIN}|lesson|2026-03-04|3"
     names = "|".join(_sha1(name)[:8] for name in ("Matematyka", "Jan A"))
-    assert with_ids == [f"{_sha1(f'{slot}|11|21')}@{DOMAIN}"]
-    assert without_ids == [f"{_sha1(f'{slot}|{names}')}@{DOMAIN}"]
+    assert with_ids == [f"{_sha1(f'{slot}|11|{t}')}@{DOMAIN}" for t in (21, 22)]
+    assert without_ids[0] == f"{_sha1(f'{slot}|{names}')}@{DOMAIN}"
+
+
+@pytest.mark.parametrize("scheme", ["v1", "v2"])
+def test_a_substitute_teacher_in_a_solo_slot_keeps_the_uid(scheme):
+    settings = dataclasses.replace(TEST_SETTINGS, uid_scheme=scheme)
+    usual = _lesson(subject_id=11, teacher_id=21)
+    substitute = dataclasses.replace(
+        usual, teacher="Ewa B", teacher_id=22, substitution=True
+    )
+
+    assert _v2(substitute, settings=settings) == _v2(usual, settings=settings)
 
 
 def test_a_v2_uid_survives_what_is_not_the_events_identity():
@@ -110,11 +132,11 @@ def test_a_v2_uid_differs_per_account_child_kind_and_domain():
     )
 
 
-def test_a_v2_lesson_uid_does_not_depend_on_the_rest_of_the_slot():
-    one, two = _lesson(teacher_id=21), _lesson(teacher_id=22)
+def test_a_parallel_v2_lesson_uid_does_not_depend_on_which_lessons_share_the_slot():
+    one, two, three = (_lesson(teacher_id=t) for t in (21, 22, 23))
 
-    assert _v2(one, two) == [*_v2(one), *_v2(two)]
-    assert len(set(_v2(one, two))) == 2
+    assert _v2(one, two)[0] == _v2(one, three)[0]
+    assert len(set(_v2(one, two, three))) == 3
 
 
 def test_identical_v2_lessons_still_get_distinct_uids():
