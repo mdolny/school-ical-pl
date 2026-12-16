@@ -34,6 +34,16 @@ def parse_day(value: Any) -> date | None:
         return None
 
 
+def _newlines(value: Any) -> Any:
+    """`value`, if it is text, with CRLF and a lone CR as LF.
+
+    icalendar writes a lone CR through as it is, which breaks the line it is on.
+    """
+    if not isinstance(value, str):
+        return value
+    return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def due_day(item: JsonObject) -> date | None:
     """An assignment's `DueDate`, or None when it has no usable one."""
     value = item.get("DueDate")
@@ -60,7 +70,7 @@ def parse_exams(items: Iterable[JsonObject], window: Window) -> list[Exam]:
             Exam(
                 id=hw.get("Id", 0),
                 day=day,
-                content=hw.get("Content", "").strip(),
+                content=_newlines(hw.get("Content", "").strip()),
                 category_id=(hw.get("Category") or {}).get("Id"),
                 subject_id=(hw.get("Subject") or {}).get("Id"),
                 teacher_id=(hw.get("CreatedBy") or {}).get("Id"),
@@ -87,8 +97,8 @@ def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework
         due = due_day(item)
         if due is None or not window.contains(due):
             continue
-        topic = str(item.get("Topic") or "").strip()
-        text = str(item.get("Text") or "").strip()
+        topic = _newlines(str(item.get("Topic") or "").strip())
+        text = _newlines(str(item.get("Text") or "").strip())
         item_id = item.get("Id")
         if item_id is None:
             item_id = _content_id(due, topic, text)
@@ -121,7 +131,7 @@ def parse_meetings(items: Iterable[JsonObject], window: Window) -> list[Meeting]
             Meeting(
                 id=ptc.get("Id", 0),
                 day=day,
-                topic=ptc.get("Topic"),
+                topic=_newlines(ptc.get("Topic")),
                 time=ptc.get("Time", ""),
                 teacher_id=(ptc.get("Teacher") or {}).get("Id"),
             )
@@ -134,7 +144,7 @@ def parse_free_days(items: Iterable[JsonObject], window: Window) -> list[FreeDay
     for fd in items:
         raw_from = fd.get("DateFrom", "")
         raw_to = fd.get("DateTo", raw_from)
-        name = fd.get("Name")
+        name = _newlines(fd.get("Name"))
         free_id = fd.get("Id", 0)
         if not raw_from:
             continue

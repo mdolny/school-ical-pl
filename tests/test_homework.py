@@ -404,3 +404,47 @@ def test_items_without_an_id_get_their_own_stable_uids(client, librus):
     assert not any(uid.startswith(f"librus-homework-{LOGIN}-0@") for uid in uids)
     fresh = create_app(TEST_SETTINGS).test_client()
     assert [str(e["UID"]) for e in _events(_get(fresh))] == uids
+
+
+def test_line_breaks_in_homework_text_become_newlines(client, librus):
+    _answer(
+        librus,
+        {"Id": 1, "DueDate": "2026-03-09", "Topic": "A\rB", "Text": "c\r\nd\re"},
+    )
+
+    response = _get(client)
+
+    (event,) = _events(response)
+    assert str(event["SUMMARY"]) == "[Zadanie] A\nB"
+    assert str(event["DESCRIPTION"]) == "c\nd\ne"
+    assert b"\r" not in response.data.replace(b"\r\n", b"")
+
+
+def test_line_breaks_in_events_text_become_newlines(client, librus):
+    _signed_in(librus)
+    librus.add_api(
+        "HomeWorks",
+        json={"HomeWorks": [{"Id": 1, "Date": "2026-03-10", "Content": "a\rb\r\nc"}]},
+    )
+    librus.add_api(
+        "ParentTeacherConferences",
+        json={
+            "ParentTeacherConferences": [
+                {"Id": 2, "Date": "2026-03-11", "Topic": "d\re"}
+            ]
+        },
+    )
+    librus.add_api(
+        "SchoolFreeDays",
+        json={"SchoolFreeDays": [{"Id": 3, "DateFrom": "2026-03-12", "Name": "f\rg"}]},
+    )
+    librus.add_lookups()
+
+    response = _get(client, kind="events")
+
+    assert _summaries(response) == [
+        "[Wydarzenie] - a\nb\nc",
+        "[Zebranie] d\ne",
+        "[Wolne] f\ng",
+    ]
+    assert b"\r" not in response.data.replace(b"\r\n", b"")
