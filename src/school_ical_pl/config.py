@@ -24,6 +24,7 @@ DEFAULT_TIMEZONE = "Europe/Warsaw"
 DEFAULT_UID_DOMAIN = "school-ical-pl.invalid"
 MIN_TOKEN_LENGTH = 32  # ACCESS_TOKEN: the secret behind every link (security M1)
 SHARED, PER_FEED = "shared", "per-feed"  # FEED_TOKENS_MODE
+V1, V2 = "v1", "v2"  # UID_SCHEME
 _REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events))=([1-9][0-9]{0,8})")
 
 # --- Librus portal constants (from szkolny-eu reverse engineering) ---
@@ -72,6 +73,7 @@ class Settings:
     access_token: str = field(default="", repr=False)
     require_auth: bool = True
     uid_domain: str = DEFAULT_UID_DOMAIN
+    uid_scheme: str = V2
     feed_tokens_mode: str = PER_FEED
     # "<feed_id>/<kind>" -> how often that feed's link has been revoked
     token_revisions: Mapping[str, int] = field(default_factory=dict)
@@ -84,12 +86,19 @@ class Settings:
             )
             object.__setattr__(self, "cache_ttl", MIN_CACHE_TTL_SECONDS)
 
+    @property
+    def account(self) -> str:
+        """The parent's Librus account as feed ids and v2 UIDs know it."""
+        return self.librus_email.strip().lower()
+
     def problem(self) -> str | None:
         """Why the app must not start with these settings, or None."""
         if self.require_auth and not self.access_token:
             return "ACCESS_TOKEN (access_token) is not set but REQUIRE_AUTH is true"
         if self.access_token and len(self.access_token) < MIN_TOKEN_LENGTH:
             return f"ACCESS_TOKEN (access_token) needs at least {MIN_TOKEN_LENGTH} characters"
+        if self.uid_scheme not in (V1, V2):
+            return f"UID_SCHEME must be {V1} or {V2}"
         if self.feed_tokens_mode not in (SHARED, PER_FEED):
             return f"FEED_TOKENS_MODE must be {SHARED} or {PER_FEED}"
         if self.token_revisions and not self.access_token:
@@ -118,6 +127,7 @@ class Settings:
             access_token=env.get("ACCESS_TOKEN", ""),
             require_auth=auth_required(env),
             uid_domain=env.get("UID_DOMAIN", DEFAULT_UID_DOMAIN),
+            uid_scheme=env.get("UID_SCHEME", V2),
             feed_tokens_mode=env.get("FEED_TOKENS_MODE", PER_FEED),
             token_revisions=revisions,
         )

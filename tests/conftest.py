@@ -28,6 +28,7 @@ TEST_SETTINGS = Settings(
     access_token=TEST_ACCESS_TOKEN,
     require_auth=True,
     feed_tokens_mode="shared",  # one token for `auth()`; per-feed has its own tests
+    uid_scheme="v1",  # most tests read the readable UIDs; v2 has its own tests and golden files
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -249,6 +250,7 @@ def load_app_copy(monkeypatch, clock: FakeClock, **env: str):
         "WEEKS_AHEAD",
         "TIMEZONE",
         "UID_DOMAIN",
+        "UID_SCHEME",
         "ACCESS_TOKEN",
         "REQUIRE_AUTH",
         "FEED_TOKENS_MODE",

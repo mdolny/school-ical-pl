@@ -24,8 +24,7 @@ def _digest(settings: Settings, message: str) -> bytes:
 
 
 def feed_id(settings: Settings, login: str) -> str:
-    account = settings.librus_email.strip().lower()
-    return _digest(settings, f"{account}|{login}").hex()[:FEED_ID_LENGTH]
+    return _digest(settings, f"{settings.account}|{login}").hex()[:FEED_ID_LENGTH]
 
 
 def feed_token(settings: Settings, fid: str, kind: str) -> str:

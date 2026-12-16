@@ -42,8 +42,11 @@ LONG_TOKEN = re.compile(
     r"(?<![A-Za-z0-9_+/=-])[A-Za-z0-9_+/=-]{32,}(?![A-Za-z0-9_+/=-])"
 )
 BEARER = re.compile(r"Bearer\s+\S{20,}")
-# Event UIDs in the golden files look like an email; this exact shape (our reserved .invalid domain) is fine.
-GENERATED_UID = re.compile(r"librus-[a-z0-9-]+@school-ical-pl\.invalid")
+# Event UIDs in the golden files look like an email; these two exact shapes (v1 readable, v2 SHA-1, both on
+# our reserved .invalid domain) are fine.
+GENERATED_UID = re.compile(
+    r"(?:librus-[a-z0-9-]+|(?<![A-Za-z0-9])[0-9a-f]{40})@school-ical-pl\.invalid"
+)
 
 
 def findings(text: str) -> list[str]:
@@ -127,6 +130,7 @@ def test_the_detectors_catch_what_they_are_meant_to(sample, kind):
     "sample",
     [
         "UID:librus-7000101-2026-03-04-3@school-ical-pl.invalid",
+        f"UID:{'0123456789' * 4}@school-ical-pl.invalid",
         "DTSTART;TZID=Europe/Warsaw:20260304T095000",
         "fake-portal-access-1",
         "7000101",

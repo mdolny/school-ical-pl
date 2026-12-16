@@ -12,7 +12,8 @@ UPDATE_GOLDEN=1 .venv/bin/python -m pytest tests/test_feeds_golden.py   # rewrit
 - `fixtures/`: invented portal and API responses. Every name, id and token is synthetic;
   `test_fixture_redaction.py` fails on emails, phone numbers, JWT-like or long token-like strings, and
   on person names that are not on its reviewed list.
-- `golden/`: today's `calendar.ics` and `events.ics` for the frozen time 2026-03-04 10:00 Europe/Warsaw.
+- `golden/`: `calendar.ics` and `events.ics` for the frozen time 2026-03-04 10:00 Europe/Warsaw, with v1
+  UIDs, and `*_v2.ics` with v2 UIDs; the two differ in the UID lines only.
 - `test_known_defects.py`: the correct behaviour for known bugs, marked `xfail(strict=True)`. The
   step that fixes a bug must remove its marker in the same PR.
 - `conftest.py` builds the app with `create_app(settings, clock=...)` from fake settings, with a fake

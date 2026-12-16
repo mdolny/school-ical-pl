@@ -65,6 +65,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
+| `UID_SCHEME` | `v2` | How event UIDs are made. `v2`: opaque hashes without the child's login or name. `v1`: the older readable form, which includes the login. See [Event UIDs](#event-uids). |
 
 ## API endpoints
 
@@ -124,6 +125,16 @@ exits if it listens anywhere else. The Docker image listens on all interfaces in
 the container, so it does not start with `REQUIRE_AUTH=false`. Other WSGI servers and
 `flask run` are not checked.
 
+## Event UIDs
+
+Calendar apps tell events apart by their UID. In `v2` it is a SHA-1 hash of the parent's email
+(`LIBRUS_EMAIL`), the child, the kind of event and the Librus id, followed by `@UID_DOMAIN`. Timetable
+lessons have no id, so their date, lesson number, subject and teacher are hashed instead: a
+substitute teacher gives the lesson a new UID. Changing `LIBRUS_EMAIL` changes every `v2` UID.
+
+**Upgrading:** `v2` is the default. Set `UID_SCHEME=v1` to keep existing events; otherwise calendar
+apps replace every event once.
+
 ## Caching
 
 | Data | Kept for |
@@ -179,7 +190,7 @@ The events calendar includes the following, each prefixed with a tag:
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
 (TTL, stale data, one fetch per key), `calendars.py`
-(calendar skeleton, event stamps, time zones, lesson UIDs), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(calendar skeleton, event stamps, time zones), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the two iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
 the loopback check). `gunicorn.conf.py` runs that check when gunicorn starts.
 Importing the package reads no environment and starts nothing.

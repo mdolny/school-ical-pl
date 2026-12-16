@@ -13,7 +13,7 @@ from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
 from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
-from school_ical_pl.calendars import lesson_uids, new_calendar, to_ics
+from school_ical_pl.calendars import new_calendar, to_ics
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.links import child_ref
@@ -34,6 +34,7 @@ from school_ical_pl.parse import (
     parse_timetable,
 )
 from school_ical_pl.portal import Runtime
+from school_ical_pl.uids import event_uid, lesson_uids
 
 log = logging.getLogger(__name__)
 
@@ -131,7 +132,7 @@ def _exam_event(
         summary_parts.append(f"- {exam.content}")
 
     ev = ICalEvent()
-    ev.add("uid", f"librus-event-{login}-{exam.id}@{settings.uid_domain}")
+    ev.add("uid", event_uid(settings, login, "exam", exam.id))
     ev.add("summary", " ".join(summary_parts))
 
     # If we have a specific time, create a timed event; otherwise all-day
@@ -167,7 +168,7 @@ def _meeting_event(
     teacher = lookups.users.get(meeting.teacher_id, "")
 
     ev = ICalEvent()
-    ev.add("uid", f"librus-ptc-{login}-{meeting.id}@{settings.uid_domain}")
+    ev.add("uid", event_uid(settings, login, "meeting", meeting.id))
     ev.add("summary", f"[Zebranie] {meeting.topic}")
 
     if meeting.time and meeting.time != "00:00:00":
@@ -192,7 +193,7 @@ def _meeting_event(
 
 def _free_day_event(free_day: FreeDay, login: str, settings: Settings) -> ICalEvent:
     ev = ICalEvent()
-    ev.add("uid", f"librus-freeday-{login}-{free_day.id}@{settings.uid_domain}")
+    ev.add("uid", event_uid(settings, login, "freeday", free_day.id))
     ev.add("summary", f"[Wolne] {free_day.name}")
     ev.add("dtstart", free_day.date_from)
     # iCal all-day events: DTEND is exclusive, so add 1 day
@@ -326,7 +327,7 @@ def build_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
         lessons.extend(_week(rt, login, reading, week_str))
 
     cal = new_calendar("Synergia", child_name, settings.tz)
-    uids = lesson_uids(lessons, login, settings.uid_domain)
+    uids = lesson_uids(lessons, settings, login)
     for lesson, uid in zip(lessons, uids, strict=True):
         cal.add_component(_lesson_event(lesson, uid, settings))
     return to_ics(cal, reading.newest)
