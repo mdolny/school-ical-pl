@@ -300,3 +300,20 @@ def test_health_reports_the_homework_feed(client, librus):
     assert child["homework_cached"] is True
     assert child["homework_age_seconds"] == 0
     assert _state(client).homework_caches[LOGIN].ics
+
+
+def test_a_new_subject_is_looked_up_again_and_never_hides_homework(client, librus):
+    _signed_in(librus)
+    librus.add_api("Users", "api/users.json")
+    some = {"Subjects": [{"Id": 102, "Name": "Język polski"}]}
+    librus.add_api("Subjects", json=some)
+    librus.add_api("Subjects", json=some)
+    librus.add_homework()
+
+    summaries = _summaries(_get(client, "subjects=Biologia"))
+
+    assert set(summaries) == {
+        "[Zadanie] Zadania ze strony 42",
+        "[Zadanie] Plakat o lesie",
+    }
+    assert librus.calls_to("Subjects") == 2

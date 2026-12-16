@@ -57,7 +57,8 @@ def test_the_two_feeds_have_independent_caches(client, librus, frozen_time, cloc
 
     _get(client, "events")
 
-    assert librus.calls_to("HomeWorks") == 2  # HomeWorks and HomeWorks/Categories
+    # HomeWorks, its categories, and a second look for the one category that list lacks.
+    assert librus.calls_to("HomeWorks") == 3
     assert librus.calls_to("Timetables") == 4  # the timetable was not fetched again
 
 

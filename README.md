@@ -146,6 +146,9 @@ repeated parameter or one the feed does not take gets 400. Other parameters are 
   any app).
 - If Librus does not give the subject or category names a filter needs, the feed serves its last
   good copy of that filter, or answers 503, rather than leaving entries out.
+- A subject or category that the list does not have yet is looked up again. If it is still not
+  listed, the entry is kept whatever `types` or `subjects` say (except with no homework type
+  chosen), and the log says `PORTAL_CHANGED`.
 
 ## Homework
 

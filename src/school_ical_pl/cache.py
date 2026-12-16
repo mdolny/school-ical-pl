@@ -109,6 +109,16 @@ class Cache:
             return self._hit(entry, ttl)
         return self._refresh(slot, ttl, load)
 
+    def reload[T](self, key: Hashable, load: Callable[[], T]) -> Hit[T]:
+        """Fetch `key` now, whatever its age: for a caller that sees the stored value lacks
+        something. A failure raises and keeps the stored value; the pause after one holds.
+        """
+        slot = self._slot(key)
+        with slot.lock:
+            if slot.error is not None and self._clock() < slot.retry_at:
+                raise copy.copy(slot.error)
+            return self._store(slot, load)
+
     def forget(self, key: Hashable) -> None:
         with self._guard:
             self._slots.pop(key, None)
@@ -253,6 +263,22 @@ class Reading:
         *,
         tolerated: bool = False,
     ) -> T:
+        guarded = self._guarded(load, tolerated=tolerated)
+        hit = self._cache.get(key, ttl, guarded, background=self._background)
+        self.stale = self.stale or hit.stale
+        self.oldest = max(self.oldest, hit.age)
+        self.newest = max(self.newest, hit.fetched)
+        return hit.value
+
+    def reload[T](self, key: Hashable, load: Callable[[], T]) -> T:
+        """`Cache.reload` for a tolerated part of this request, under the same limits."""
+        hit = self._cache.reload(key, self._guarded(load, tolerated=True))
+        self.newest = max(self.newest, hit.fetched)
+        return hit.value
+
+    def _guarded[T](self, load: Callable[[], T], *, tolerated: bool) -> Callable[[], T]:
+        """`load`, refused once upstream is down or the request's time is used up."""
+
         def guarded() -> T:
             if self._down is not None:
                 raise self._down
@@ -266,8 +292,4 @@ class Reading:
                     self._down = e
                 raise
 
-        hit = self._cache.get(key, ttl, guarded, background=self._background)
-        self.stale = self.stale or hit.stale
-        self.oldest = max(self.oldest, hit.age)
-        self.newest = max(self.newest, hit.fetched)
-        return hit.value
+        return guarded

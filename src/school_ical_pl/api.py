@@ -1,7 +1,8 @@
 """Librus API side: authenticated GETs and the lookup tables (subjects, users, categories)."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 
 import requests
 
@@ -47,19 +48,19 @@ def api_get(rt: Runtime, login: str, endpoint: str) -> JsonObject:
     return json_object(resp, what)
 
 
-def _lookup(
+type Names = dict[int | None, str]
+
+
+def _loader(
     rt: Runtime,
     login: str,
-    reading: Reading,
     endpoint: str,
     label: str,
-    parse: Callable[[JsonObject], dict[int | None, str]],
-) -> dict[int | None, str]:
-    """One lookup table, cached. A table that cannot be loaded is empty and is not cached, so the
-    next request tries again; one the school does not offer (403/404) is cached as empty.
-    """
+    parse: Callable[[JsonObject], Names],
+) -> Callable[[], Names]:
+    """What fetches one lookup table; one the school does not offer (403/404) is empty."""
 
-    def load() -> dict[int | None, str]:
+    def load() -> Names:
         try:
             table = parse(api_get(rt, login, endpoint))
         except FeatureUnavailable as e:
@@ -69,12 +70,99 @@ def _lookup(
         log.info(f"Loaded {len(table)} {label} for {child_ref(rt.settings, login)}")
         return table
 
+    return load
+
+
+def _lookup(
+    rt: Runtime,
+    login: str,
+    reading: Reading,
+    endpoint: str,
+    label: str,
+    parse: Callable[[JsonObject], Names],
+) -> Names:
+    """One lookup table, cached. A table that cannot be loaded is empty and is not cached, so the
+    next request tries again; one the school does not offer (403/404) is cached as empty.
+    """
+    load = _loader(rt, login, endpoint, label, parse)
     try:
         return reading.get((login, endpoint), LOOKUPS_TTL, load, tolerated=True)
     except Exception as e:
         ref = child_ref(rt.settings, login)
         log.warning(f"Failed to load {endpoint} for {ref}: {e}", exc_info=True)
         return {}
+
+
+def _completed(
+    rt: Runtime,
+    login: str,
+    reading: Reading,
+    endpoint: str,
+    label: str,
+    parse: Callable[[JsonObject], Names],
+    table: Names,
+    used: Iterable[int | None],
+) -> Names:
+    """`table`, fetched anew when it lacks an id that entries use: something was added since.
+
+    An id that the new table lacks too is logged and not asked for again. An empty table is a
+    lookup that failed or is not offered, not a missing id, so it is left as it is.
+    """
+    tried = rt.state.lookups_tried
+    wanted = {i for i in used if i is not None and i not in table}
+    new = {i for i in wanted if (login, endpoint, i) not in tried}
+    if not table or not new:
+        return table
+    ref = child_ref(rt.settings, login)
+    try:
+        load = _loader(rt, login, endpoint, label, parse)
+        table = reading.reload((login, endpoint), load)
+    except Exception as e:
+        log.warning(f"Failed to reload {endpoint} for {ref}: {e}", exc_info=True)
+        return table
+    still = new - table.keys()
+    if still:
+        tried.update((login, endpoint, i) for i in still)
+        log.warning(
+            f"PORTAL_CHANGED {endpoint}: {len(still)} id(s) that entries use are not "
+            f"listed for {ref}"
+        )
+    return table
+
+
+def complete_lookups(
+    rt: Runtime,
+    login: str,
+    reading: Reading,
+    lookups: Lookups,
+    *,
+    subject_ids: Iterable[int | None],
+    category_ids: Iterable[int | None] = (),
+) -> Lookups:
+    """A copy of `lookups` with the tables that lack one of these ids fetched anew."""
+    return replace(
+        lookups,
+        subjects=_completed(
+            rt,
+            login,
+            reading,
+            "Subjects",
+            "subjects",
+            parse_subjects,
+            lookups.subjects,
+            subject_ids,
+        ),
+        hw_categories=_completed(
+            rt,
+            login,
+            reading,
+            "HomeWorks/Categories",
+            "homework categories",
+            parse_hw_categories,
+            lookups.hw_categories,
+            category_ids,
+        ),
+    )
 
 
 def get_lookups(

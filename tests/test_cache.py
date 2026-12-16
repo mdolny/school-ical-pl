@@ -117,6 +117,20 @@ def test_past_max_stale_the_old_value_is_not_served_any_more(cache, clock):
     assert cache.get("k", TTL, load).value == "two"
 
 
+def test_reload_fetches_a_fresh_value_and_keeps_it_when_that_fails(cache, clock):
+    cache.get("k", 60, Loader("old"))
+
+    assert cache.reload("k", Loader("new")).value == "new"
+
+    with pytest.raises(UpstreamUnavailable):
+        cache.reload("k", Loader(UpstreamUnavailable("down")))
+    paused = Loader("never asked")
+    with pytest.raises(UpstreamUnavailable):
+        cache.reload("k", paused)  # the pause after a failure holds
+    assert paused.calls == 0
+    assert cache.get("k", 60, paused).value == "new"
+
+
 def test_a_forgotten_key_is_loaded_again(cache):
     load = Loader("one", "two")
     cache.get("k", TTL, load)

@@ -12,12 +12,13 @@ from datetime import datetime, timedelta
 
 from icalendar import Event as ICalEvent
 
-from school_ical_pl.api import api_get, get_lookups
+from school_ical_pl.api import api_get, complete_lookups, get_lookups
 from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
 from school_ical_pl.calendars import add_reminder, new_calendar, to_ics
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.filters import (
+    ENTRY_TYPES,
     FREEDAY,
     HIDE,
     MEETING,
@@ -259,12 +260,31 @@ def _events_sections(
     return exams, meetings, free_days
 
 
+def _subject_passes(
+    subject_id: int | None, lookups: Lookups, feed_filter: FeedFilter
+) -> bool:
+    """A subject that no list names cannot be told from a wanted one, so it passes."""
+    if subject_id is not None and subject_id not in lookups.subjects:
+        return True
+    return feed_filter.wants_subject(lookups.subjects.get(subject_id, ""))
+
+
+def _type_passes(exam: Exam, lookups: Lookups, feed_filter: FeedFilter) -> bool:
+    """A category that no list names counts as `other`, and never hides its entry: it may be an
+    exam. Only a filter without any kind of entry leaves it out.
+    """
+    name = lookups.hw_categories.get(exam.category_id)
+    if name is None and exam.category_id is not None:
+        return any(feed_filter.wants_type(kind) for kind in ENTRY_TYPES)
+    return feed_filter.wants_type(entry_type(name or ""))
+
+
 def _wanted_exams(
     exams: list[Exam], lookups: Lookups, feed_filter: FeedFilter
 ) -> list[Exam]:
     """The entries the filter lets through.
 
-    A lookup that failed is empty. Filtering by it would drop entries without a sign, so the build
+    A table that failed to load is empty. Filtering without it would be a guess, so the build
     fails instead and the last good copy, or a 503, is served.
     """
     by_subject = feed_filter.subjects is not None
@@ -276,10 +296,8 @@ def _wanted_exams(
     return [
         exam
         for exam in exams
-        if feed_filter.wants_type(
-            entry_type(lookups.hw_categories.get(exam.category_id, ""))
-        )
-        and feed_filter.wants_subject(lookups.subjects.get(exam.subject_id, ""))
+        if _type_passes(exam, lookups, feed_filter)
+        and _subject_passes(exam.subject_id, lookups, feed_filter)
     ]
 
 
@@ -289,10 +307,16 @@ def build_events_ics(
     child_name = rt.state.children[login].name
     settings = rt.settings
     exams, meetings, free_days = _events_sections(rt, login, reading)
-    lookups = get_lookups(rt, login, reading)
-
     window = _window(settings)
     in_window = [exam for exam in exams if window.contains(exam.day)]
+    lookups = complete_lookups(
+        rt,
+        login,
+        reading,
+        get_lookups(rt, login, reading),
+        subject_ids=[exam.subject_id for exam in in_window],
+        category_ids=[exam.category_id for exam in in_window],
+    )
     events = [
         _exam_event(exam, lookups, login, settings)
         for exam in _wanted_exams(in_window, lookups, feed_filter)
@@ -420,9 +444,15 @@ def _homework_events(
     assignments = _homework(rt, login, reading)
     if assignments is None:
         return [_unavailable_notice(login, settings)]
-    lookups = get_lookups(rt, login, reading, categories=False)
     window = _window(settings)
     in_window = [x for x in assignments if window.contains(x.due)]
+    lookups = complete_lookups(
+        rt,
+        login,
+        reading,
+        get_lookups(rt, login, reading, categories=False),
+        subject_ids=[x.subject_id for x in in_window],
+    )
     events = [
         _homework_event(x, lookups, login, settings)
         for x in _wanted_homework(in_window, lookups, feed_filter)

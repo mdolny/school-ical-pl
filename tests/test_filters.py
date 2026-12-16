@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import time_machine
-from conftest import FROZEN_NOW, LOGIN, TEST_SETTINGS, auth
+from conftest import FROZEN_NOW, LOGIN, TEST_SETTINGS, auth, fixture_json
 from icalendar import Calendar, Event
 from werkzeug.datastructures import MultiDict
 
@@ -37,6 +37,13 @@ def _summaries(response):
 
 def _uids(response):
     return [str(e["UID"]) for e in _events(response.data)]
+
+
+def _signed_in(librus):
+    librus.add_portal_login()
+    librus.add_portal_token()
+    librus.add_accounts()
+    librus.add_fresh_token()
 
 
 def _ids(response):
@@ -171,12 +178,12 @@ def test_cancelled_lessons_can_be_shown_or_struck_through(mode, status, client, 
 @pytest.mark.parametrize(
     "types,ids",
     [
-        ("exam", {5001}),
-        ("quiz", {5002}),
+        ("exam", {5001, 5003}),  # 5003's category is in no list, so it is never hidden
+        ("quiz", {5002, 5003}),
         ("other", {5003, 5008, 5009}),
         ("meeting", {6001, 6002}),
         ("freeday", {7001, 7004, 7005}),
-        ("exam,quiz", {5001, 5002}),
+        ("exam,quiz", {5001, 5002, 5003}),
     ],
 )
 def test_types_selects_kinds_of_events(types, ids, client, librus):
@@ -222,6 +229,106 @@ def test_a_filter_that_needs_a_missing_lookup_is_a_503_not_an_emptier_calendar(
     assert _get(client, "events").status_code == 200
 
 
+# --- A table that lacks an id (review of T9) -------------------------------------------------------
+
+TABLES = {
+    "Subjects": ("api/subjects.json", "Subjects"),
+    "HomeWorks/Categories": ("api/hw_categories.json", "Categories"),
+}
+
+
+def _without(endpoint, item_id):
+    """The lookup answer with one row missing, as a new subject or category would be."""
+    fixture, key = TABLES[endpoint]
+    return {key: [row for row in fixture_json(fixture)[key] if row["Id"] != item_id]}
+
+
+def _librus_with_partial_table(librus, endpoint, item_id, later=None):
+    """`endpoint` answers without `item_id` first, then with `later` (default: the same)."""
+    _signed_in(librus)
+    for name, fixture in (
+        ("Subjects", "api/subjects.json"),
+        ("Users", "api/users.json"),
+        ("HomeWorks/Categories", "api/hw_categories.json"),
+    ):
+        if name != endpoint:
+            librus.add_api(name, fixture)
+    librus.add_api(endpoint, json=_without(endpoint, item_id))
+    librus.add_api(endpoint, **(later or {"json": _without(endpoint, item_id)}))
+    librus.add_events()
+
+
+@pytest.mark.parametrize(
+    "query,endpoint,item_id,expected",
+    [
+        ("types=exam", "HomeWorks/Categories", 301, {5001, 5003}),
+        ("subjects=Matematyka", "Subjects", 101, {5001, 6001, 6002, 7001, 7004, 7005}),
+    ],
+)
+def test_an_id_missing_from_a_table_keeps_the_event_and_says_so(
+    query, endpoint, item_id, expected, client, librus, caplog
+):
+    _librus_with_partial_table(librus, endpoint, item_id)
+
+    first = _get(client, "events", query)
+    second = _get(client, "events", query)
+
+    assert _ids(first) == expected
+    assert second.data == first.data
+    warnings = [r for r in caplog.records if "PORTAL_CHANGED" in r.getMessage()]
+    assert [endpoint in r.getMessage() for r in warnings].count(True) == 1
+
+
+@pytest.mark.parametrize(
+    "query,endpoint,item_id,expected",
+    [
+        ("types=quiz", "HomeWorks/Categories", 301, {5002, 5003}),
+        (
+            "subjects=Biologia",
+            "Subjects",
+            101,
+            {5008, 5009, 6001, 6002, 7001, 7004, 7005},
+        ),
+    ],
+)
+def test_a_missing_id_reloads_the_table_once_before_its_ttl(
+    query, endpoint, item_id, expected, client, librus
+):
+    fixture, _ = TABLES[endpoint]
+    _librus_with_partial_table(
+        librus, endpoint, item_id, later={"json": fixture_json(fixture)}
+    )
+
+    ids = _ids(_get(client, "events", query))
+
+    assert ids == expected
+    assert librus.calls_to(endpoint) == 2
+
+
+def test_an_id_that_stays_unknown_is_asked_for_only_once(client, librus):
+    librus.add_all()  # 5003 has a category that no list holds
+
+    for _ in range(3):
+        assert _get(client, "events").status_code == 200
+
+    assert librus.calls_to("HomeWorks/Categories") == 2
+
+
+def test_a_failed_reload_keeps_the_names_there_are(client, librus):
+    _librus_with_partial_table(librus, "Subjects", 101, later={"status": 500})
+
+    summaries = _summaries(_get(client, "events"))
+
+    assert any("Język polski" in summary for summary in summaries)
+    assert len(summaries) == 10
+
+
+def test_an_unknown_category_is_not_an_entry_type_for_meetings_only(client, librus):
+    librus.add_all()
+
+    assert _ids(_get(client, "events", "types=meeting")) == {6001, 6002}
+
+
 # --- Reminders ------------------------------------------------------------------------------------
 
 
@@ -240,7 +347,7 @@ def test_a_reminder_rings_the_day_before_at_the_given_time(client, librus):
 
     response = _get(client, "events", "types=exam,quiz&reminder=1d@18:00")
 
-    timed, all_day = _events(response.data)
+    timed, all_day, _unknown_category = _events(response.data)
     assert [a["TRIGGER"].dt for a in _alarms(timed)] == [
         -timedelta(hours=15, minutes=15)  # the day before 09:15
     ]

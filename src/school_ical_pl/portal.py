@@ -72,6 +72,8 @@ class State:
     logins: int = 0  # successful password logins: has another thread just done one?
     # (login, endpoint) pairs that answered 403/404, so the reason is logged once.
     unavailable_logged: set[tuple[str, str]] = field(default_factory=set)
+    # (login, endpoint, id): ids a fresh lookup table did not have either, not asked for again.
+    lookups_tried: set[tuple[str, str, object]] = field(default_factory=set)
 
     def feed_caches(self, kind: str) -> dict[str, FeedCache]:
         """The last good unfiltered feeds of one kind, by login."""
