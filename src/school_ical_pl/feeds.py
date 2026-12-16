@@ -9,11 +9,11 @@ import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from icalendar import Calendar
 from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
 from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
+from school_ical_pl.calendars import lesson_uids, new_calendar, to_ics
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
 from school_ical_pl.models import (
@@ -35,20 +35,6 @@ from school_ical_pl.parse import (
 from school_ical_pl.portal import Runtime
 
 log = logging.getLogger(__name__)
-
-
-def _new_calendar(
-    product: str, title: str, child_name: str, uid_domain: str
-) -> Calendar:
-    cal = Calendar()
-    cal.add("prodid", f"-//{product}//{child_name}//{uid_domain}//")
-    cal.add("version", "2.0")
-    cal.add("X-WR-CALNAME", f"{title} - {child_name}")
-    cal.add("NAME", f"{title} - {child_name}")
-    cal.add("X-WR-TIMEZONE", "Europe/Warsaw")
-    cal.add("CALSCALE", "GREGORIAN")
-    cal.add("METHOD", "PUBLISH")
-    return cal
 
 
 def _fetch_items(
@@ -251,9 +237,7 @@ def build_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
     )
     lookups = get_lookups(rt, login, reading)
 
-    cal = _new_calendar(
-        "Librus Synergia Events", "Synergia Wydarzenia", child_name, settings.uid_domain
-    )
+    cal = new_calendar("Synergia Wydarzenia", child_name, settings.tz)
     window = _window(settings)
     for exam in exams:
         if window.contains(exam.day):
@@ -264,9 +248,7 @@ def build_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
     for free_day in free_days:
         if window.overlaps(free_day.date_from, free_day.date_to):
             cal.add_component(_free_day_event(free_day, login, settings))
-
-    ics: bytes = cal.to_ical()
-    return ics
+    return to_ics(cal, reading.newest)
 
 
 def get_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
@@ -278,11 +260,9 @@ def get_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def _lesson_event(lesson: Lesson, login: str, settings: Settings) -> ICalEvent:
+def _lesson_event(lesson: Lesson, uid: str, settings: Settings) -> ICalEvent:
     ev = ICalEvent()
-    ev.add(
-        "uid", f"librus-{login}-{lesson.date_key}-{lesson.number}@{settings.uid_domain}"
-    )
+    ev.add("uid", uid)
     summary = (
         f"[Zastępstwo] {lesson.subject}" if lesson.substitution else lesson.subject
     )
@@ -334,20 +314,21 @@ def build_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
     child_name = rt.state.children[login].name
     settings = rt.settings
 
-    # Subject and teacher names are embedded directly in the timetable response
-    cal = _new_calendar("Librus Synergia", "Synergia", child_name, settings.uid_domain)
-
     today = datetime.now(settings.tz).date()
     monday = today - timedelta(days=today.weekday())
 
+    # Subject and teacher names are embedded directly in the timetable response
+    lessons: list[Lesson] = []
     for week_offset in range(settings.weeks_ahead):
         week_monday = monday + timedelta(weeks=week_offset)
         week_str = week_monday.strftime("%Y-%m-%d")
-        for lesson in _week(rt, login, reading, week_str):
-            cal.add_component(_lesson_event(lesson, login, settings))
+        lessons.extend(_week(rt, login, reading, week_str))
 
-    ics: bytes = cal.to_ical()
-    return ics
+    cal = new_calendar("Synergia", child_name, settings.tz)
+    uids = lesson_uids(lessons, login, settings.uid_domain)
+    for lesson, uid in zip(lessons, uids, strict=True):
+        cal.add_component(_lesson_event(lesson, uid, settings))
+    return to_ics(cal, reading.newest)
 
 
 def get_ics(rt: Runtime, login: str, reading: Reading) -> bytes:

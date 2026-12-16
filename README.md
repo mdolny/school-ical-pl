@@ -60,7 +60,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret token for feed URLs. All endpoints except `/health` require `?token=<value>`. |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. Set to `false` only for local development. |
-| `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs and the calendar PRODID. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
+| `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
 
 ## API endpoints
 
@@ -136,7 +136,8 @@ The events calendar includes the following, each prefixed with a tag:
 `config.py` (Settings from the environment, Librus constants), `portal.py` (portal login, tokens, child
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
-(TTL, stale data, one fetch per key), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(TTL, stale data, one fetch per key), `calendars.py`
+(calendar skeleton, event stamps, time zones, lesson UIDs), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the two iCalendar builders, which consume the models), `web/` (`create_app` factory and routes).
 Importing the package reads no environment and starts nothing.
 

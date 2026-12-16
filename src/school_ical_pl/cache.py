@@ -10,6 +10,7 @@ import logging
 import threading
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from school_ical_pl.errors import (
@@ -41,12 +42,14 @@ class Hit[T]:
     value: T
     age: float
     stale: bool
+    fetched: datetime  # wall-clock time (UTC) the value was loaded
 
 
 @dataclass
 class _Slot:
     lock: threading.Lock = field(default_factory=threading.Lock)
-    entry: tuple[Any, float] | None = None  # (value, clock reading when stored)
+    # (value, clock reading when stored, wall-clock time when stored)
+    entry: tuple[Any, float, datetime] | None = None
     retry_at: float = 0.0
     failures: int = 0
     error: Exception | None = None
@@ -110,9 +113,9 @@ class Cache:
         with self._guard:
             return self._slots.setdefault(key, _Slot())
 
-    def _hit(self, entry: tuple[Any, float], ttl: float) -> Hit[Any]:
+    def _hit(self, entry: tuple[Any, float, datetime], ttl: float) -> Hit[Any]:
         age = self._clock() - entry[1]
-        return Hit(entry[0], age, age > ttl)
+        return Hit(entry[0], age, age > ttl, entry[2])
 
     def _is_fresh(self, slot: _Slot, ttl: float) -> bool:
         return slot.entry is not None and self._clock() - slot.entry[1] <= ttl
@@ -128,9 +131,10 @@ class Cache:
             slot.error = e
             slot.retry_at = self._clock() + _cooldown(e)
             raise
-        slot.entry = (value, self._clock())
+        fetched = datetime.now(UTC)
+        slot.entry = (value, self._clock(), fetched)
         slot.error, slot.retry_at = None, 0.0
-        return Hit(value, 0.0, False)
+        return Hit(value, 0.0, False, fetched)
 
     def _load[T](self, slot: _Slot, ttl: float, load: Callable[[], T]) -> Hit[T]:
         """Nothing usable is stored: fetch now. Callers that waited share the outcome, and after
@@ -203,6 +207,7 @@ class Reading:
     def __init__(self, cache: Cache, *, background: bool = False) -> None:
         self.oldest = 0.0
         self.stale = False
+        self.newest = datetime.fromtimestamp(0, UTC)  # latest load among what was read
         self._cache = cache
         self._background = background
         self._down: UpstreamError | None = None
@@ -232,4 +237,5 @@ class Reading:
         hit = self._cache.get(key, ttl, guarded, background=self._background)
         self.stale = self.stale or hit.stale
         self.oldest = max(self.oldest, hit.age)
+        self.newest = max(self.newest, hit.fetched)
         return hit.value

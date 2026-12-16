@@ -108,17 +108,20 @@ def parse_timetable(timetable: JsonObject) -> list[Lesson]:
                 if not hour_from or not hour_to:
                     continue
                 teacher_obj = lesson.get("Teacher") or {}
+                subject_obj = lesson.get("Subject") or {}
                 lessons.append(
                     Lesson(
                         date_key=date_key,
                         hour_from=hour_from,
                         hour_to=hour_to,
-                        subject=(lesson.get("Subject") or {}).get("Name", "?"),
+                        subject=subject_obj.get("Name", "?"),
                         teacher=(
                             f"{teacher_obj.get('FirstName', '')} {teacher_obj.get('LastName', '')}"
                         ).strip(),
                         number=lesson.get("LessonNo", 0),
                         substitution=bool(lesson.get("IsSubstitutionClass")),
+                        subject_id=subject_obj.get("Id"),
+                        teacher_id=teacher_obj.get("Id"),
                     )
                 )
     return lessons

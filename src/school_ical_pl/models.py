@@ -84,6 +84,9 @@ class Lesson:
     teacher: str
     number: int
     substitution: bool
+    # The two ids tell apart lessons that share a slot.
+    subject_id: int | str | None = None
+    teacher_id: int | str | None = None
 
 
 @dataclass

@@ -2,7 +2,7 @@
 
 `strict` makes the suite fail when one of them starts to pass, so the step that fixes a defect must
 delete its `xfail` marker in the same PR (that is how it is "flipped"). T4 flipped F1 and the two
-defects QA found; only F7 (duplicate UIDs, T6) is still open here.
+defects QA found, T6 flipped F7 (duplicate UIDs); none is open now.
 Task IDs (T4, T6, ...) refer to docs/tasks.md.
 """
 
@@ -87,7 +87,7 @@ def test_when_the_retry_login_fails_the_last_good_feed_is_served(
     assert response.status_code == 200 and response.data == good.data
 
 
-# --- Found by QA in T1 (fixed in T4), and the still open F7 -----------------------------
+# --- Found by QA in T1 (fixed in T4), and F7 (fixed in T6) ------------------------------
 
 
 def test_when_the_rebuild_raises_the_stale_feed_is_served(
@@ -109,11 +109,6 @@ def test_when_the_rebuild_raises_the_stale_feed_is_served(
     assert response.status_code == 200 and response.data == good.data
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="F7, fixed by unique UIDs in T6 (T8 adds the v2 scheme): lessons that share a slot (group splits) get the same UID",
-)
 def test_every_timetable_uid_is_unique(client, librus, frozen_time, clock):
     librus.add_all()
 

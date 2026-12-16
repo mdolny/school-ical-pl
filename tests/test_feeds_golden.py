@@ -1,15 +1,11 @@
-"""Golden-file snapshots of today's output for the two feeds, with a frozen clock.
+"""Golden-file snapshots of the two feeds, with a frozen clock.
 
-Review a golden diff like code: it is the behaviour users' calendar apps see today. The files
-deliberately keep the known defects (no DTSTAMP, no VTIMEZONE, colliding UIDs for parallel
-groups, a fixed UID domain); later refactor steps change them in the same PR as the fix.
+Review a golden diff like code: it is the behaviour users' calendar apps see.
 """
 
 from conftest import LOGIN, assert_golden, auth
 
-# Quirk, kept on purpose: app.py passes "text/calendar; charset=utf-8" as the mimetype and Flask
-# appends the charset once more. Harmless to clients; a later step may tidy it (golden unaffected).
-CONTENT_TYPE = "text/calendar; charset=utf-8; charset=utf-8"
+CONTENT_TYPE = "text/calendar; charset=utf-8"
 
 
 def test_timetable_feed_matches_golden(client, librus, frozen_time, clock):

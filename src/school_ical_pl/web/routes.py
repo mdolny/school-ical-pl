@@ -81,7 +81,7 @@ def index() -> ResponseReturnValue:
 # What an unavailable feed tells clients: ask again in five minutes, unless Librus said otherwise.
 RETRY_AFTER_SECONDS = 300
 STALE_WARNING = '110 - "Response is stale"'
-_ICS_TYPE = "text/calendar; charset=utf-8"
+_ICS_TYPE = "text/calendar; charset=utf-8"  # passed as content_type: Flask adds none
 
 
 def _unavailable(error: Exception) -> Response:
@@ -134,13 +134,13 @@ def _serve_feed(
         return _stale(ics)
     return Response(
         ics,
-        mimetype=_ICS_TYPE,
+        content_type=_ICS_TYPE,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
 def _stale(ics: bytes) -> Response:
-    return Response(ics, mimetype=_ICS_TYPE, headers={"Warning": STALE_WARNING})
+    return Response(ics, content_type=_ICS_TYPE, headers={"Warning": STALE_WARNING})
 
 
 @bp.route("/<login>/calendar.ics")

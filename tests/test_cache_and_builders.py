@@ -101,7 +101,7 @@ def test_weeks_ahead_limits_the_timetable_requests(
     assert librus.calls_to("Timetables") == 2
 
 
-def test_uid_domain_is_configurable_and_lands_in_prodid_and_every_uid(
+def test_uid_domain_is_configurable_and_lands_in_every_uid_but_not_the_prodid(
     monkeypatch, librus, frozen_time, clock
 ):
     module = load_app_copy(
@@ -117,7 +117,7 @@ def test_uid_domain_is_configurable_and_lands_in_prodid_and_every_uid(
 
     for feed in ("calendar", "events"):
         calendar = Calendar.from_ical(http.get(f"/{LOGIN}/{feed}.ics?token=t").data)
-        assert "cal.example.test" in str(calendar["PRODID"])
+        assert "cal.example.test" not in str(calendar["PRODID"])
         assert all(
             str(e["UID"]).endswith("@cal.example.test")
             for e in _events(calendar.to_ical())
