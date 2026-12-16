@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# Base image pinned by digest (multi-arch index of python:3.12-slim); Dependabot bumps the digest
-# weekly. See docs/runbook.md "Base image and lockfile updates".
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+# Base image: python:3.12-slim pinned by its multi-arch index digest, written out on both FROM
+# lines (Dependabot updates FROM lines, not ARG defaults). Keep the two digests identical.
+# See docs/runbook.md "Base image and lockfile updates".
 
 # --- Build stage: install the locked, hash-checked dependencies into a virtualenv ---
-FROM ${PYTHON_IMAGE} AS deps
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS deps
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
@@ -15,7 +15,7 @@ COPY requirements.lock .
 RUN /opt/venv/bin/pip install --require-hashes --no-deps --only-binary=:all: -r requirements.lock
 
 # --- Runtime stage ---
-FROM ${PYTHON_IMAGE}
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONPATH=/app/src \

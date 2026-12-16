@@ -6,24 +6,38 @@ Commands here are for the owner to run. Agents prepare them and do not run them.
 
 Workflow: `.github/workflows/release.yml`.
 
-- **On a pull request** that touches the image (Dockerfile, `requirements.lock`, `src/`, …), and weekly
-  on Monday and on a manual run, the `verify` job builds amd64 and arm64 on GitHub-hosted runners
-  (arm64 runs natively), runs Trivy and starts the image offline until `/health` answers 200.
-  It publishes nothing and has read-only permissions.
-- **On a tag `vX.Y.Z`** (or `vX.Y.Z-rc.1`), `verify` runs first. Then `publish` checks the tag format
-  and that the tagged commit is on `main`, builds both platforms in one build and pushes them with an
-  SBOM and provenance. Only that job gets `packages: write`, through the built-in `GITHUB_TOKEN`.
-- **Tags pushed:** `X.Y.Z`, `X.Y`, `X` (not for 0.x) and `latest`. A pre-release gets only `X.Y.Z-pre`.
-- **The pushed image is a second build** of the verified commit, not the verified bytes. Same
-  digest-pinned base and hashed lockfile. Only the Debian security-update layer can differ, if Debian
-  published a fix between the two jobs.
+- **On a pull request** that touches the image (Dockerfile, `requirements.lock`, `src/`, …), and on a
+  manual run, the `verify` job builds amd64 and arm64 on GitHub-hosted runners (arm64 runs natively),
+  runs Trivy and starts the image offline until `/health` answers 200. It publishes nothing and has
+  read-only permissions.
+- **Only a pushed tag `vX.Y.Z`** (or `vX.Y.Z-rc.1`) publishes. A manual run, even when started on a
+  tag, never publishes and never moves `latest` (the job and its first step both check the event).
+  `verify` runs first. Then `publish` checks the tag format and that the tagged commit is on `main`,
+  builds both platforms in one build and pushes them **by digest only** (no tag yet) with an SBOM and
+  provenance. Trivy then scans that pushed digest for amd64 and arm64 and fails the job on fixable
+  HIGH/CRITICAL findings. Only after both scans pass are the tags put on that same digest, so the bytes
+  users pull are the bytes that were scanned. Only that job gets `packages: write`, through the
+  built-in `GITHUB_TOKEN`. A failed scan leaves an untagged digest in GHCR; nobody pulls it by tag.
+- **Tags pushed:** always `X.Y.Z`. The moving tags go only to the highest stable release in their line:
+  `X.Y` if it is the highest `vX.Y.*`, `X` if it is the highest `vX.*` (never a bare `0` for 0.x), and
+  `latest` if it is the highest `v*` overall. So with `v1.4.2` and `v2.0.0` out, a backport `v1.4.3`
+  gets `1.4.3`, `1.4` and `1`, but not `latest`. A pre-release gets only `X.Y.Z-pre`.
+- **Weekly (Monday):** the `scan-published` job pulls the published `latest` from GHCR for both
+  platforms and runs Trivy on it, so new CVEs in what users run show up as a failed run. It skips with
+  a notice until the first stable release exists. If it fails, cut a patch release (the rebuild picks
+  up the Debian fixes) or bump the base image.
 
 Steps (on an up-to-date `main`, after CI is green):
 
-```bash
-git tag -a v1.0.0 -m "v1.0.0"
-git push origin v1.0.0
-```
+1. Bump the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml`
+   (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`) and the version in the README "Install from GHCR" section;
+   merge that through a PR.
+2. Tag and push:
+
+   ```bash
+   git tag -a v1.0.0 -m "v1.0.0"
+   git push origin v1.0.0
+   ```
 
 After the first release, once: the GHCR package starts **private**. Make it public in
 Package settings → Change visibility, and check that the package page links to the repository.
@@ -89,7 +103,19 @@ docker rm -f sip-check
 ## GitHub settings for the owner (after the repo exists)
 
 - Settings → Actions → General: require approval for workflows from all outside collaborators;
-  allow only GitHub-owned and selected actions (`docker/*`, `aquasecurity/trivy-action`); turn on
-  "Require actions to be pinned to a full-length commit SHA".
+  allow only GitHub-owned and selected actions (`docker/*`, `aquasecurity/trivy-action`,
+  `aquasecurity/setup-trivy`; the last one is used inside `trivy-action`, which pins it by SHA:
+  v0.2.6, `3fb12ec12f41e471780db15c232d5dd185dcb514`); turn on "Require actions to be pinned to a
+  full-length commit SHA".
 - Rulesets: protect `main` (CI checks required) and protect tags `v*` (only the owner may create
   them, no updates or deletion), so only a reviewed commit can be published.
+
+## Later (accepted for now, not done)
+
+- **Publish the verified bytes:** let `verify` push by digest per platform and have `publish` join
+  them with `docker buildx imagetools create`, instead of building again in `publish`. Today the
+  pushed digest is scanned before tagging, but it is a second build of the verified commit.
+- **Tool pins:** ruff, pip-audit and Trivy are pinned by version in the workflows; move ruff and
+  pip-audit into `requirements-dev.lock` (with hashes) and pin Trivy by checksum.
+- **Signed attestations:** SBOM and provenance are attached but unsigned; add
+  `actions/attest-build-provenance` (needs `id-token: write` and `attestations: write` in `publish`).

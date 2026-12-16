@@ -1,8 +1,9 @@
 name: Release image
 
-# Tag vX.Y.Z on main: build amd64 + arm64, scan, smoke-test, then publish to GHCR with SBOM and
-# provenance. Pull requests that touch the image, a weekly schedule and a manual run do the same
-# checks as a dry run, without publishing. See docs/runbook.md.
+# Tag vX.Y.Z pushed on main: build amd64 + arm64, scan and smoke-test them (verify), then build
+# once more, push by digest, scan exactly that digest and only then give it its tags (publish).
+# Pull requests that touch the image and manual runs do the verify checks only. The weekly run
+# scans the published :latest. See docs/runbook.md.
 on:
   push:
     tags: ["v*.*.*"]
@@ -16,7 +17,7 @@ on:
       - src/**
       - .github/workflows/release.yml
   schedule:
-    - cron: "17 5 * * 1" # weekly: new fixable CVEs in the base image or dependencies
+    - cron: "17 5 * * 1" # weekly: new fixable CVEs in the published image
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,7 @@ env:
 jobs:
   verify:
     name: Build, scan and smoke-test (${{ matrix.platform }})
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -90,7 +92,8 @@ jobs:
 
   publish:
     name: Publish to GHCR
-    if: github.ref_type == 'tag'
+    # Only a pushed tag publishes: a manual run on a tag must not move :latest.
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -100,19 +103,39 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 0 # all tags: needed to decide which moving tags this release takes
           persist-credentials: false
-      - name: Check the tag (semver, commit on main)
+      - name: Check the tag and pick the moving tags
+        id: tag
         env:
+          EVENT: ${{ github.event_name }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [ "$EVENT" != push ]; then
+            echo "::error::Only a pushed tag publishes (event: $EVENT)"; exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::Tag is not vX.Y.Z or vX.Y.Z-pre: refusing to publish"; exit 1
           fi
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} pre=${BASH_REMATCH[3]}
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::Tagged commit is not on main: refusing to publish"; exit 1
           fi
+          # A moving tag goes to this release only if it is the highest stable vX.Y.Z under that
+          # prefix, so a backport to an older line never takes latest, X or X.Y.
+          highest() { git tag -l "$1" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1; }
+          is_top() { [ -z "$pre" ] && [ "$(highest "$1")" = "$TAG" ] && echo true || echo false; }
+          latest=$(is_top 'v*')
+          major_tag=$(is_top "v${major}.*")
+          minor_tag=$(is_top "v${major}.${minor}.*")
+          if [ "$major" = 0 ]; then major_tag=false; fi # no bare "0" tag for 0.x releases
+          {
+            echo "latest=$latest"
+            echo "major=$major_tag"
+            echo "minor=$minor_tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "moving tags: latest=$latest major=$major_tag minor=$minor_tag"
       - name: Image name (lowercase)
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -126,13 +149,15 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ${{ env.IMAGE }}
-          # vX.Y.Z -> X.Y.Z, X.Y, X (no X for 0.x) and latest; pre-releases get only X.Y.Z-pre.
+          # X.Y.Z always; X.Y, X (never for 0.x) and latest only per the step above.
+          # Pre-releases get only X.Y.Z-pre.
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.tag.outputs.minor == 'true' }}
+            type=semver,pattern={{major}},enable=${{ steps.tag.outputs.major == 'true' }}
+            type=raw,value=latest,enable=${{ steps.tag.outputs.latest == 'true' }}
           flavor: |
-            latest=auto
+            latest=false
           labels: |
             org.opencontainers.image.title=school-ical-pl
             org.opencontainers.image.description=Librus Synergia timetable and events as iCalendar feeds (self-hosted)
@@ -145,26 +170,116 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push (amd64 + arm64, SBOM, provenance)
+      # Pushed without tags: nobody pulls it by tag until the scans below pass.
+      - name: Build and push by digest (amd64 + arm64, SBOM, provenance)
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
           provenance: mode=max
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-      - name: Summary
+      - name: Trivy on the pushed digest (amd64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: remote
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          cache: "false"
+      - name: Trivy on the pushed digest (arm64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: remote
+          TRIVY_PLATFORM: linux/arm64
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          cache: "false"
+      - name: Tag the scanned digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
+          set -euo pipefail
+          args=()
+          while IFS= read -r tag; do
+            if [ -n "$tag" ]; then args+=(-t "$tag"); fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "${IMAGE}@${DIGEST}"
+          first=$(head -n 1 <<< "$TAGS")
+          tagged=$(docker buildx imagetools inspect "$first" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          if [ "$tagged" != "$DIGEST" ]; then
+            echo "::error::$first points to $tagged, not the scanned $DIGEST"; exit 1
+          fi
           {
             echo "### Published ${IMAGE}@${DIGEST}"
             echo '```'
             echo "$TAGS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  scan-published:
+    name: Scan published latest (${{ matrix.platform }})
+    if: github.event_name == 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/amd64, linux/arm64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read # pull while the package is still private
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Is there a release yet?
+        id: released
+        run: |
+          if grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$(git tag -l 'v*')"; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No vX.Y.Z tag yet: nothing published to scan"
+            echo "yes=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Image name (lowercase)
+        if: steps.released.outputs.yes == 'true'
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - if: steps.released.outputs.yes == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy on ghcr.io/…:latest
+        if: steps.released.outputs.yes == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: remote
+          TRIVY_PLATFORM: ${{ matrix.platform }}
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: ${{ env.IMAGE }}:latest
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          cache: "false"
