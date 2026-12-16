@@ -81,7 +81,8 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 `feed_id` does not reveal the child's Librus login. A wrong or missing token gets 401, an unknown feed 404.
 
 Feeds carry an `ETag` and `Cache-Control: private, max-age=900`; a request with a matching
-`If-None-Match` gets 304. The bytes change only when the data does.
+`If-None-Match` gets 304. While the service keeps running, the bytes change only when the data
+does.
 
 ## Calendar subscription
 
@@ -102,7 +103,9 @@ read it, so treat the URL like a password. The token is in the query string, so
 
 **Upgrading:** `per-feed` is now the default, so subscriptions whose URL carries
 `ACCESS_TOKEN` get 401. Set `FEED_TOKENS_MODE=shared` to keep existing links, or
-subscribe again with the URLs from `/`.
+subscribe again with the URLs from `/`. An `ACCESS_TOKEN` shorter than 32 characters now
+stops startup; replacing it changes every subscription link, because each `feed_id` is derived
+from it.
 
 ### Revoking a link
 
