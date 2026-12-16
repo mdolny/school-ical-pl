@@ -9,10 +9,11 @@ import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from flask.typing import ResponseReturnValue
+from werkzeug.datastructures import MultiDict
 
 from school_ical_pl.cache import Reading
 from school_ical_pl.config import Settings
@@ -162,12 +163,17 @@ def _stale(ics: bytes) -> Response:
 
 
 def _requested_filter(kind: str) -> FeedFilter:
-    """The filter in the query string; raises `FilterError`, also for a query that is not text."""
+    """The filter in the query string; raises `FilterError`, also for a query that is not text.
+
+    Percent-encoded bytes that are not UTF-8 become U+FFFD here, which the parser refuses.
+    `request.args` would keep them as the text "%FF", a valid name that matches nothing.
+    """
     try:
-        args = request.args
+        query = request.query_string.decode()
     except UnicodeDecodeError:
         raise FilterError("query") from None
-    return parse_filter(args, kind)
+    pairs = parse_qsl(query, keep_blank_values=True, errors="replace")
+    return parse_filter(MultiDict(pairs), kind)
 
 
 def _serve_feed(

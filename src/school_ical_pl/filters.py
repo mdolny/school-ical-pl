@@ -84,8 +84,12 @@ def _types(value: str) -> frozenset[str]:
 
 def _subjects(value: str) -> frozenset[str]:
     names = [normalise(name) for name in value.split(",")]
+    # U+FFFD is what the query parser leaves in place of bytes that are not UTF-8.
     valid = all(
-        name and len(name) <= MAX_SUBJECT_LENGTH and name.isprintable()
+        name
+        and len(name) <= MAX_SUBJECT_LENGTH
+        and name.isprintable()
+        and "\ufffd" not in name
         for name in names
     )
     if not valid or len(set(names)) > MAX_SUBJECTS:

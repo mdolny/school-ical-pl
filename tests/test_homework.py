@@ -226,7 +226,9 @@ def test_a_reminder_rings_before_the_due_date(client, librus):
     assert triggers == [datetime(2026, 3, day, 17, tzinfo=UTC) for day in (8, 10, 5)]
 
 
-@pytest.mark.parametrize("query", ["types=exam", "cancelled=show", "subjects="])
+@pytest.mark.parametrize(
+    "query", ["types=exam", "cancelled=show", "subjects=", "subjects=%FF"]
+)
 def test_parameters_the_feed_does_not_take_are_a_400(query, client, librus):
     response = _get(client, query)
 

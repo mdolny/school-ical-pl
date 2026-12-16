@@ -90,6 +90,8 @@ def test_order_case_spaces_and_repeats_do_not_change_the_filter():
         ("events", "subjects=" + "a" * 65),
         ("events", "subjects=" + ",".join(f"s{n}" for n in range(21))),
         ("events", "subjects=Mate%00matyka"),
+        ("events", "subjects=Matematyka,%FF"),
+        ("calendar", "subjects=%FF"),
         ("events", "reminder=18:00"),
         ("events", "reminder=8d@18:00"),
         ("events", "reminder=1d@24:00"),
