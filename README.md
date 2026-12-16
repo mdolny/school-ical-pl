@@ -51,6 +51,25 @@ and any other iCal-compatible app.
 The service listens on `http://127.0.0.1:8082` (this machine only). To reach it
 from other devices or calendar services, put an HTTPS reverse proxy in front of it.
 
+### Install from GHCR
+
+Released versions are published as a multi-arch image (amd64 and arm64) at
+`ghcr.io/mdolny/school-ical-pl`, tagged `X.Y.Z`, `X.Y`, `X` and `latest`. To use it
+instead of building, set the version in `.env` and pull:
+
+```bash
+echo 'SCHOOL_ICAL_PL_VERSION=1.0.0' >> .env
+docker compose pull && docker compose up -d
+```
+
+Or without compose (local port only, same hardening as `docker-compose.yml`):
+
+```bash
+docker run -d --name school-ical --env-file .env -p 127.0.0.1:8082:8080 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/mdolny/school-ical-pl:1.0.0
+```
+
 ## Configuration
 
 | Variable | Default | Description |

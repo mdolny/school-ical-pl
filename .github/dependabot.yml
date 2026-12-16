@@ -1,0 +1,33 @@
+# Weekly, grouped updates. A 7-day cooldown skips releases that are pulled again within days.
+# pip: Dependabot bumps the pins in requirements.txt and pyproject.toml but not the hashed
+# lockfiles; CI (scripts/check_lock.py) then fails until someone runs scripts/lock.sh on the PR.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    # Digest bumps of python:3.12-slim only; moving to a new Python minor is a deliberate change.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

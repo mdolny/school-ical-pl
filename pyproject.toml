@@ -14,7 +14,7 @@ version = "0.0.0"
 requires-python = ">=3.12"
 
 [dependency-groups]
-# Keep these pins identical to the "Install test tools" and "Install mypy" steps in .github/workflows/ci.yml.
+# After changing these pins run scripts/lock.sh: CI installs requirements-dev.lock and checks it matches.
 dev = [
   "pytest==9.2.0",
   "pytest-cov==7.1.0",

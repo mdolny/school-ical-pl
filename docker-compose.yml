@@ -1,13 +1,15 @@
 services:
   school-ical:
+    # Released image from GHCR. Pick the version in .env (SCHOOL_ICAL_PL_VERSION=1.0.0).
+    # `docker compose up -d` pulls it; `docker compose up -d --build` builds from this checkout
+    # instead (also the fallback when the image cannot be pulled).
+    image: ghcr.io/mdolny/school-ical-pl:${SCHOOL_ICAL_PL_VERSION:-1.0.0}
     build: .
-    image: school-ical-pl:local
     restart: unless-stopped
     ports:
       # Local only. Put an HTTPS reverse proxy in front to reach it from elsewhere.
       - "127.0.0.1:8082:8080"
-    # TIMEZONE, WEEKS_AHEAD, CACHE_TTL_SECONDS, UID_DOMAIN, FEED_TOKENS_MODE and
-    # FEED_TOKEN_REVISIONS come from .env (the app has defaults for each).
+    # Credentials and settings come only from .env (see .env.sample); nothing secret inline here.
     env_file: .env
     read_only: true
     tmpfs:
