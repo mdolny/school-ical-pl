@@ -40,6 +40,10 @@ class RateLimited(UpstreamUnavailable):
         return min(self.retry_after, RETRY_AFTER_CAP) if self.retry_after else None
 
 
+class OutOfTime(UpstreamUnavailable):
+    """This request has used up its time for upstream calls, so this one was not sent."""
+
+
 class TokenExpired(UpstreamError):
     """HTTP 401: the token we sent is no longer accepted. The token ladder deals with it."""
 

@@ -67,8 +67,8 @@ def test_timeouts_and_server_errors_are_tried_three_times_with_backoff(wire, fai
     assert wire.sleeps == [1.0]  # urllib3: no wait before the first retry
 
 
-def test_three_tries_of_two_hung_calls_fit_in_the_server_timeout():
-    """gunicorn kills a worker after 120 s (Dockerfile), and its cache goes with it."""
+def test_three_tries_of_two_hung_calls_fit_in_two_minutes():
+    """About what clients and proxies wait for an answer."""
     assert 2 * (GET_TRIES * GET_TIMEOUT_SECONDS + 1) < 120
 
 

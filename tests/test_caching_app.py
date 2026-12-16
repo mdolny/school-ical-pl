@@ -19,9 +19,16 @@ from conftest import (
     fixture_json,
 )
 
-from school_ical_pl.cache import Cache
+from school_ical_pl.cache import REQUEST_BUDGET_SECONDS, Cache
 from school_ical_pl.config import Settings
-from school_ical_pl.portal import load_children, portal_get, renew_api_token
+from school_ical_pl.errors import TokenExpired
+from school_ical_pl.portal import (
+    fetch_children,
+    load_children,
+    portal_auth,
+    portal_get,
+    renew_api_token,
+)
 
 MINUTE = 60
 HOUR = 3600
@@ -427,3 +434,86 @@ def test_a_fresh_feed_is_served_while_another_thread_holds_the_login_lock(
     request.join(5)
 
     assert served_while_locked == [200]
+
+
+# --- Slow upstream and threads ----------------------------------------------------------------------
+
+
+def test_slow_server_errors_on_lookups_end_the_request_inside_its_time_budget(
+    client, librus, frozen_time, clock
+):
+    def slow_failure(request):
+        clock.advance(15)  # each try hangs for as long as one GET may
+        return 500, {}, "upstream error"
+
+    librus.add_portal_login()
+    librus.add_portal_token()
+    librus.add_accounts()
+    librus.add_fresh_token()
+    librus.add_events()
+    for name in ("Subjects", "Users", "HomeWorks/Categories"):
+        librus.mock.add_callback("GET", f"{API}/{name}", callback=slow_failure)
+    started = clock.monotonic()
+
+    response = _get(client, "events")
+
+    assert response.status_code == 200  # built without the names
+    assert clock.monotonic() - started <= REQUEST_BUDGET_SECONDS + 15
+    assert [_calls(librus, n) for n in ("Subjects", "Users", "Categories")] == [3, 0, 0]
+
+
+def test_two_threads_with_dead_portal_tokens_send_the_password_once(
+    client, librus, frozen_time, monkeypatch
+):
+    librus.add_portal_login()
+    librus.add_portal_token()
+    librus.add_accounts()
+    rt = _rt(client)
+    portal_auth(rt)
+    loads = []
+
+    def load_while_another_thread_logs_in(runtime):
+        loads.append(1)
+        if len(loads) > 1:
+            return load_children(runtime)
+        other = threading.Thread(target=portal_auth, args=(runtime,))
+        other.start()
+        other.join(5)
+        raise TokenExpired("portal token refresh: HTTP 400")
+
+    monkeypatch.setattr(
+        "school_ical_pl.portal.load_children", load_while_another_thread_logs_in
+    )
+
+    assert fetch_children(rt)
+    assert _calls(librus, "login/action") == 2  # the first one, then the other thread's
+
+
+def test_concurrent_requests_on_a_threaded_server_fetch_each_endpoint_once(
+    librus, clock, frozen_time
+):
+    from school_ical_pl.web.app import create_app
+
+    librus.add_all()
+    app = create_app(TEST_SETTINGS, clock=clock.monotonic)
+    feeds = ["calendar", "events"] * 4
+    barrier = threading.Barrier(len(feeds))
+    statuses = []
+
+    def request(feed):
+        barrier.wait(5)
+        response = app.test_client().get(
+            auth(f"/{LOGIN}/{feed}.ics"), environ_overrides={"wsgi.multithread": True}
+        )
+        statuses.append(response.status_code)
+
+    threads = [threading.Thread(target=request, args=(feed,)) for feed in feeds]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10)
+
+    assert statuses == [200] * len(feeds)
+    assert _calls(librus, "login/action") == 1
+    assert _calls(librus, "Timetables") == 4
+    assert _counts(librus) == [1, 1, 1, 1, 1]

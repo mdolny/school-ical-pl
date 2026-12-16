@@ -1,5 +1,7 @@
 # Direct dependencies — pinned for reproducible builds
 requests==2.33.1
+# Imported by the GET retry code, which needs 2.x (requests alone would allow 1.26).
+urllib3==2.8.1
 beautifulsoup4==4.14.3
 icalendar==7.0.3
 flask==3.1.3

@@ -5,6 +5,7 @@ or in the background, and served in the meantime or when the refresh fails. Past
 not served any more. One lock per key means concurrent requests trigger one upstream fetch.
 """
 
+import copy
 import logging
 import threading
 from collections.abc import Callable, Hashable
@@ -13,6 +14,7 @@ from typing import Any
 
 from school_ical_pl.errors import (
     FeatureUnavailable,
+    OutOfTime,
     RateLimited,
     Unreachable,
     UpstreamError,
@@ -27,6 +29,9 @@ CHILDREN_TTL = 24 * 3600
 MAX_STALE_SECONDS = 7 * 24 * 3600
 # After a failed refresh a stale entry is served this long before upstream is asked again.
 RETRY_COOLDOWN_SECONDS = 60
+# A request starts no new upstream load after this long. A load already running is not cut off (at
+# most about 65 s: three tries of one GET), so the request still ends within about two minutes.
+REQUEST_BUDGET_SECONDS = 40
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,9 @@ class Cache:
         self._spawn = spawn
         self._slots: dict[Hashable, _Slot] = {}
         self._guard = threading.Lock()
+
+    def now(self) -> float:
+        return self._clock()
 
     def get[T](
         self,
@@ -111,6 +119,8 @@ class Cache:
         """Call `load` (the slot lock is held) and keep the result; a failure keeps nothing."""
         try:
             value = load()
+        except OutOfTime:
+            raise  # nothing was asked, so the key is not paused
         except Exception as e:
             slot.failures += 1
             slot.error = e
@@ -135,7 +145,8 @@ class Cache:
                     and self._clock() < slot.retry_at
                 )
             ):
-                raise slot.error
+                # A copy: raising the stored one again and again would grow its traceback.
+                raise copy.copy(slot.error)
             return self._store(slot, load)
 
     def _refresh[T](self, slot: _Slot, ttl: float, load: Callable[[], T]) -> Hit[T]:
@@ -143,6 +154,8 @@ class Cache:
             if not self._is_fresh(slot, ttl) and self._clock() >= slot.retry_at:
                 try:
                     return self._store(slot, load)
+                except OutOfTime as e:
+                    log.warning(f"Serving stale data: {e}")
                 except Exception:
                     log.exception("Refresh failed; serving stale data")
             assert slot.entry is not None  # only stale entries are refreshed
@@ -151,8 +164,11 @@ class Cache:
     def _refresh_in_background(
         self, slot: _Slot, ttl: float, load: Callable[[], object]
     ) -> None:
-        if self._clock() < slot.retry_at or not slot.lock.acquire(blocking=False):
-            return  # paused after a failure, or a refresh is already running
+        if not slot.lock.acquire(blocking=False):
+            return  # a refresh is already running
+        if self._clock() < slot.retry_at:  # read under the lock: paused after a failure
+            slot.lock.release()
+            return
 
         def task() -> None:
             try:
@@ -176,7 +192,8 @@ class Reading:
     After one upstream failure the request does not go upstream again (a missing feature, 403/404,
     is not a failure), so a slow or unwilling Librus costs one failed call, not one per section.
     A `tolerated` part (a name lookup: the feed is built without it) only stops the others when
-    there was no answer at all or Librus said 429.
+    there was no answer at all or Librus said 429. A slow 5xx there is bounded by time instead:
+    after `REQUEST_BUDGET_SECONDS` the request starts no new load.
     """
 
     def __init__(self, cache: Cache, *, background: bool = False) -> None:
@@ -185,6 +202,7 @@ class Reading:
         self._cache = cache
         self._background = background
         self._down: UpstreamError | None = None
+        self._deadline = cache.now() + REQUEST_BUDGET_SECONDS
 
     def get[T](
         self,
@@ -197,6 +215,8 @@ class Reading:
         def guarded() -> T:
             if self._down is not None:
                 raise self._down
+            if self._cache.now() >= self._deadline:
+                raise OutOfTime("the request's time for upstream calls is used up")
             try:
                 return load()
             except UpstreamError as e:

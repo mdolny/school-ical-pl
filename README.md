@@ -95,9 +95,10 @@ read it, so treat the URL like a password.
 | School free days, child list | 24 h |
 | Subject, teacher and category names | 4 h |
 
-Older data is refreshed on the next request (in the background on a multithreaded server). While
-Librus cannot be reached the old data is served, for up to 7 days; after that the feed answers 503.
-The cache is in memory, so a restart empties it.
+Older data is refreshed on the next request, in the background (the image runs one gunicorn worker
+with 4 threads). While Librus cannot be reached the old data is served, for up to 7 days; after that
+the feed answers 503. A request that has spent 40 s on a slow Librus starts no new call; what it has
+fetched is kept for the next one. The cache is in memory, so a restart empties it.
 
 ## Event types
 

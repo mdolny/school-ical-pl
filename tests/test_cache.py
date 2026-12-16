@@ -1,13 +1,15 @@
 """The cache on its own: TTL, stale-while-revalidate, single flight and the retry pause."""
 
 import threading
+import traceback
 
 import pytest
 from conftest import FakeClock
 
-from school_ical_pl.cache import Cache, Reading
+from school_ical_pl.cache import REQUEST_BUDGET_SECONDS, Cache, Reading
 from school_ical_pl.errors import (
     FeatureUnavailable,
+    OutOfTime,
     PortalChanged,
     RateLimited,
     TokenExpired,
@@ -249,7 +251,10 @@ def test_concurrent_requests_trigger_one_fetch():
 def test_concurrent_requests_share_one_failure():
     error = UpstreamUnavailable("down")
 
-    assert _race(Cache(FakeClock().monotonic), error) == (1, [error] * THREADS)
+    calls, results = _race(Cache(FakeClock().monotonic), error)
+
+    assert calls == 1
+    assert [(type(r), r.args) for r in results] == [(type(error), error.args)] * THREADS
 
 
 # --- One request's view -----------------------------------------------------------------------------
@@ -338,3 +343,66 @@ def test_a_429_pauses_a_key_that_has_nothing_to_serve_too(cache, clock):
     assert load.calls == 1
     clock.advance(1)
     assert cache.get("k", TTL, load).value == "one"
+
+
+# --- Long-running processes and threads -------------------------------------------------------------
+
+
+def test_a_stored_error_is_raised_as_a_fresh_copy(cache):
+    load = Loader(RateLimited("slow down", retry_after=600))
+    with pytest.raises(RateLimited):
+        cache.get("k", TTL, load)
+
+    errors = []
+    for _ in range(200):
+        with pytest.raises(RateLimited) as caught:
+            cache.get("k", TTL, load)
+        errors.append(caught.value)
+
+    depths = {len(traceback.extract_tb(e.__traceback__)) for e in errors}
+    assert len(depths) == 1  # the traceback does not grow with every request
+    assert errors[0] is not errors[1]
+    assert (str(errors[-1]), errors[-1].retry_after) == ("slow down", 600)
+
+
+def test_a_request_out_of_time_asks_nothing_more_and_does_not_pause_the_key(
+    cache, clock
+):
+    cache.get("k", TTL, lambda: "old")
+    clock.advance(TTL + 1)
+    late = Reading(cache)
+    clock.advance(REQUEST_BUDGET_SECONDS)
+    load = Loader("new", "cold")
+
+    assert late.get("k", TTL, load) == "old"
+    assert late.stale
+    with pytest.raises(OutOfTime):
+        late.get("other", TTL, load)
+    assert load.calls == 0
+    assert Reading(cache).get("k", TTL, load) == "new"  # the next request asks at once
+    assert Reading(cache).get("other", TTL, load) == "cold"
+
+
+def test_a_pause_that_starts_while_a_refresh_is_being_claimed_is_respected(clock):
+    cache, tasks = _background(clock)
+    cache.get("k", TTL, lambda: "one")
+    clock.advance(TTL + 1)
+    slot = cache._slot("k")
+
+    class FailedJustBefore:
+        """Another thread's refresh fails between this one's first look and its claim."""
+
+        lock = threading.Lock()
+
+        def acquire(self, blocking=True):
+            slot.retry_at = clock.monotonic() + 60
+            return self.lock.acquire(blocking=blocking)
+
+        def release(self):
+            self.lock.release()
+
+    slot.lock = FailedJustBefore()
+
+    assert cache.get("k", TTL, lambda: "two", background=True).value == "one"
+    assert tasks == []
+    assert not FailedJustBefore.lock.locked()

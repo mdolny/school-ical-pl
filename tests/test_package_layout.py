@@ -1,6 +1,8 @@
 """T2: Settings, the create_app factory, no import-time side effects, and the app.py shim."""
 
 import importlib.util
+import itertools
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -237,3 +239,26 @@ def test_the_shim_exits_like_before_when_auth_is_required_without_a_token(monkey
         _load_shim()
 
     assert stop.value.code == 1
+
+
+# --- Deployment -----------------------------------------------------------------------------------
+
+
+def test_the_image_runs_one_threaded_worker_so_the_cache_is_shared_and_refreshes():
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    command = next(
+        json.loads(line.removeprefix("CMD "))
+        for line in dockerfile.splitlines()
+        if line.startswith("CMD ")
+    )
+    options = dict(itertools.pairwise(command))
+
+    assert options["-w"] == "1"  # the cache is in this one process
+    assert options["-k"] == "gthread"
+    assert options["--threads"] == "4"
+
+
+def test_urllib3_is_pinned_to_the_major_version_the_retry_code_needs():
+    pins = (ROOT / "requirements.txt").read_text(encoding="utf-8").split()
+
+    assert [p for p in pins if p.startswith("urllib3==2.")]

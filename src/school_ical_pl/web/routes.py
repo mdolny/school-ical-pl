@@ -109,6 +109,8 @@ def _serve_feed(
     """
     rt = _runtime()
     background = _multithreaded()
+    # Made first, so that its time budget covers the login and the child list as well.
+    reading = Reading(rt.cache, background=background)
     try:
         ensure_ready(rt, background=background)
     except Exception as e:
@@ -118,7 +120,6 @@ def _serve_feed(
     if login not in rt.state.children:
         return Response("Not found", status=404)
 
-    reading = Reading(rt.cache, background=background)
     try:
         ics = get_feed(rt, login, reading)
     except Exception as e:

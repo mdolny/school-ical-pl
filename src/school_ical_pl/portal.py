@@ -65,6 +65,7 @@ class State:
     # new login is tried (None while the breaker is closed).
     login_failures: int = 0
     login_blocked_until: float | None = None
+    logins: int = 0  # successful password logins: has another thread just done one?
     # (login, endpoint) pairs that answered 403/404, so the reason is logged once.
     unavailable_logged: set[tuple[str, str]] = field(default_factory=set)
 
@@ -234,6 +235,7 @@ def _guarded_login(rt: Runtime) -> None:
         # Never shorter than the default pause: each early attempt sends the password again.
         state.login_blocked_until = now + max(TRANSIENT_PAUSE, hint or 0)
         raise
+    state.logins += 1
     state.login_failures = 0
     state.login_blocked_until = None
 
@@ -359,8 +361,11 @@ def ensure_ready(rt: Runtime, *, background: bool = False) -> None:
 
 def fetch_children(rt: Runtime) -> dict[str, Child]:
     """The child list, logging in again if the portal token and its refresh token are both dead."""
+    logins = rt.state.logins
     try:
         return load_children(rt)
     except TokenExpired:
-        portal_auth(rt)
+        with rt.auth_lock:
+            if rt.state.logins == logins:  # no other thread has logged in meanwhile
+                portal_auth(rt)
         return load_children(rt)
