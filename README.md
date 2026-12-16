@@ -61,7 +61,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `WEEKS_AHEAD` | `4` | Number of weeks to fetch ahead |
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret, at least 32 characters. Opens `/` and the `/health` details, and in `shared` mode every feed. Feed ids and per-feed tokens are derived from it, so changing it changes every feed URL. |
-| `FEED_TOKENS_MODE` | `shared` | `shared`: every feed URL carries `ACCESS_TOKEN`. `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. |
+| `FEED_TOKENS_MODE` | `per-feed` | `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. `shared`: every feed URL carries `ACCESS_TOKEN`. |
 | `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
@@ -100,8 +100,9 @@ Calendar apps fetch the feed on their own schedule. Anyone with a feed URL can
 read it, so treat the URL like a password. The token is in the query string, so
 **set your reverse proxy not to log query strings**.
 
-Switching to `FEED_TOKENS_MODE=per-feed` ends every subscription that carries
-`ACCESS_TOKEN`: subscribe again with the URLs from `/`.
+**Upgrading:** `per-feed` is now the default, so subscriptions whose URL carries
+`ACCESS_TOKEN` get 401. Set `FEED_TOKENS_MODE=shared` to keep existing links, or
+subscribe again with the URLs from `/`.
 
 ### Revoking a link
 

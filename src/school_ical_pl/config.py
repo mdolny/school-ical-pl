@@ -72,7 +72,7 @@ class Settings:
     access_token: str = field(default="", repr=False)
     require_auth: bool = True
     uid_domain: str = DEFAULT_UID_DOMAIN
-    feed_tokens_mode: str = SHARED
+    feed_tokens_mode: str = PER_FEED
     # "<feed_id>/<kind>" -> how often that feed's link has been revoked
     token_revisions: Mapping[str, int] = field(default_factory=dict)
 
@@ -92,8 +92,8 @@ class Settings:
             return f"ACCESS_TOKEN (access_token) needs at least {MIN_TOKEN_LENGTH} characters"
         if self.feed_tokens_mode not in (SHARED, PER_FEED):
             return f"FEED_TOKENS_MODE must be {SHARED} or {PER_FEED}"
-        if self.feed_tokens_mode == PER_FEED and not self.access_token:
-            return "FEED_TOKENS_MODE=per-feed needs ACCESS_TOKEN"
+        if self.token_revisions and not self.access_token:
+            return "FEED_TOKEN_REVISIONS needs ACCESS_TOKEN"
         if self.token_revisions and self.feed_tokens_mode != PER_FEED:
             return "FEED_TOKEN_REVISIONS needs FEED_TOKENS_MODE=per-feed"
         return None
@@ -118,7 +118,7 @@ class Settings:
             access_token=env.get("ACCESS_TOKEN", ""),
             require_auth=auth_required(env),
             uid_domain=env.get("UID_DOMAIN", DEFAULT_UID_DOMAIN),
-            feed_tokens_mode=env.get("FEED_TOKENS_MODE", SHARED),
+            feed_tokens_mode=env.get("FEED_TOKENS_MODE", PER_FEED),
             token_revisions=revisions,
         )
         problem = settings.problem()

@@ -104,6 +104,7 @@ def test_fake_settings_drive_the_feeds(librus, frozen_time, clock):
         access_token=TEST_ACCESS_TOKEN,
         weeks_ahead=1,
         uid_domain="fake.example.test",
+        feed_tokens_mode="shared",
     )
     http = create_app(fake, clock=clock.monotonic).test_client()
     librus.add_all()

@@ -27,6 +27,7 @@ TEST_SETTINGS = Settings(
     librus_pass="test-password",
     access_token=TEST_ACCESS_TOKEN,
     require_auth=True,
+    feed_tokens_mode="shared",  # one token for `auth()`; per-feed has its own tests
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -250,6 +251,8 @@ def load_app_copy(monkeypatch, clock: FakeClock, **env: str):
         "UID_DOMAIN",
         "ACCESS_TOKEN",
         "REQUIRE_AUTH",
+        "FEED_TOKENS_MODE",
+        "FEED_TOKEN_REVISIONS",
     ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():

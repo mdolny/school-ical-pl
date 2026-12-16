@@ -67,6 +67,7 @@ def test_a_custom_ttl_applies(monkeypatch, librus, frozen_time, clock):
         clock,
         ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         CACHE_TTL_SECONDS="3600",
+        FEED_TOKENS_MODE="shared",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
     )
@@ -91,6 +92,7 @@ def test_weeks_ahead_limits_the_timetable_requests(
         clock,
         ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         WEEKS_AHEAD="2",
+        FEED_TOKENS_MODE="shared",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
     )
@@ -109,6 +111,7 @@ def test_uid_domain_is_configurable_and_lands_in_every_uid_but_not_the_prodid(
         clock,
         ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         UID_DOMAIN="cal.example.test",
+        FEED_TOKENS_MODE="shared",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
     )

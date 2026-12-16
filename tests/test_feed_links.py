@@ -326,13 +326,19 @@ def test_a_token_shorter_than_32_characters_is_refused(caplog, required):
         ({"FEED_TOKENS_MODE": "perfeed"}, "FEED_TOKENS_MODE must be"),
         (
             {
-                "FEED_TOKENS_MODE": "per-feed",
+                "FEED_TOKENS_MODE": "shared",
+                "FEED_TOKEN_REVISIONS": f"{'a' * 32}/events=1",
+            },
+            "needs FEED_TOKENS_MODE",
+        ),
+        (
+            {
                 "ACCESS_TOKEN": "",
                 "REQUIRE_AUTH": "false",
+                "FEED_TOKEN_REVISIONS": f"{'a' * 32}/events=1",
             },
-            "per-feed needs ACCESS_TOKEN",
+            "needs ACCESS_TOKEN",
         ),
-        ({"FEED_TOKEN_REVISIONS": f"{'a' * 32}/events=1"}, "needs FEED_TOKENS_MODE"),
     ],
 )
 def test_token_settings_that_cannot_work_are_refused(caplog, extra, message):
@@ -343,7 +349,7 @@ def test_token_settings_that_cannot_work_are_refused(caplog, extra, message):
                 TEST_SETTINGS,
                 access_token=extra.get("ACCESS_TOKEN", TEST_ACCESS_TOKEN),
                 require_auth=extra.get("REQUIRE_AUTH") != "false",
-                feed_tokens_mode=extra.get("FEED_TOKENS_MODE", "shared"),
+                feed_tokens_mode=extra.get("FEED_TOKENS_MODE", "per-feed"),
                 token_revisions=(
                     {f"{'a' * 32}/events": 1} if "FEED_TOKEN_REVISIONS" in extra else {}
                 ),
@@ -384,4 +390,33 @@ def test_revisions_and_mode_are_read_from_the_environment():
         f"{'a' * 32}/events": 2,
         f"{'b' * 32}/calendar": 1,
     }
-    assert Settings.from_env(ENV).feed_tokens_mode == "shared"
+    shared = Settings.from_env({**ENV, "FEED_TOKENS_MODE": "shared"})
+    assert shared.feed_tokens_mode == "shared"
+
+
+def test_by_default_every_feed_has_its_own_token(clock, librus):
+    settings = Settings.from_env(ENV)
+
+    http = create_app(settings, clock=clock.monotonic).test_client()
+
+    assert settings.feed_tokens_mode == "per-feed"
+    assert Settings(librus_email=EMAIL, librus_pass="x").feed_tokens_mode == "per-feed"
+    assert http.get(auth(f"/{LOGIN}/calendar.ics")).status_code == 401
+
+
+def test_with_auth_off_and_no_access_token_feeds_are_open_and_carry_no_token(
+    clock, librus, frozen_time
+):
+    librus.add_all()
+    env = {**ENV, "ACCESS_TOKEN": "", "REQUIRE_AUTH": "false"}
+    http = create_app(Settings.from_env(env), clock=clock.monotonic).test_client()
+
+    urls = [
+        calendar[name]
+        for calendar in http.get("/").get_json()["calendars"].values()
+        for name in ("timetable_url", "events_url")
+    ]
+
+    assert urls
+    assert all("?" not in url for url in urls)
+    assert http.get(urls[0]).status_code == 200

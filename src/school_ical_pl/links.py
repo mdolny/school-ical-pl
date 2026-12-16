@@ -30,8 +30,8 @@ def feed_id(settings: Settings, login: str) -> str:
 
 def feed_token(settings: Settings, fid: str, kind: str) -> str:
     """The token that opens one feed: the shared ACCESS_TOKEN, or the feed's own."""
-    if settings.feed_tokens_mode != PER_FEED:
-        return settings.access_token
+    if settings.feed_tokens_mode != PER_FEED or not settings.access_token:
+        return settings.access_token  # shared, or "" when auth is off
     revision = settings.token_revisions.get(f"{fid}/{kind}", 0)
     digest = _digest(settings, f"link-token|{fid}|{kind}|{revision}")
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
