@@ -1,0 +1,124 @@
+"""Feed filters from the query string (AC4.1, AC4.2): what a feed leaves out and whether it reminds.
+
+`types=exam,quiz,other,meeting,freeday` (events), `subjects=Name,Name` (both feeds),
+`cancelled=hide|show|strike` (timetable), `reminder=<days>d@<HH:MM>` (events). Other parameters are
+ignored. A `FeedFilter` is normalised and hashable, so it is also the key of a feed's cached copy.
+"""
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import time
+
+from werkzeug.datastructures import MultiDict
+
+HIDE, SHOW, STRIKE = "hide", "show", "strike"  # cancelled=
+EXAM, QUIZ, OTHER, MEETING, FREEDAY = "exam", "quiz", "other", "meeting", "freeday"
+TYPES = frozenset({EXAM, QUIZ, OTHER, MEETING, FREEDAY})
+ENTRY_TYPES = frozenset({EXAM, QUIZ, OTHER})  # told apart by their Librus category name
+_APPLIES = {
+    "calendar": ("subjects", "cancelled"),
+    "events": ("types", "subjects", "reminder"),
+}
+_PARAMETERS = ("types", "subjects", "cancelled", "reminder")
+MAX_SUBJECTS = 20
+MAX_SUBJECT_LENGTH = 64
+_REMINDER = re.compile(r"([0-7])d@([01][0-9]|2[0-3]):([0-5][0-9])")
+_CATEGORY_WORDS = {
+    EXAM: ("sprawdzian", "praca klasowa", "klasówka"),
+    QUIZ: ("kartkówka",),
+}
+
+
+class FilterError(ValueError):
+    """An invalid filter. The message is the parameter's name, never what was sent."""
+
+
+@dataclass(frozen=True)
+class Reminder:
+    days_before: int
+    at: time
+
+
+@dataclass(frozen=True)
+class FeedFilter:
+    types: frozenset[str] | None = None  # None: all of them
+    subjects: frozenset[str] | None = None  # normalised names; None: all of them
+    cancelled: str = HIDE
+    reminder: Reminder | None = None
+
+    def wants_type(self, kind: str) -> bool:
+        return self.types is None or kind in self.types
+
+    def wants_subject(self, name: str) -> bool:
+        return self.subjects is None or normalise(name) in self.subjects
+
+    @property
+    def needs_categories(self) -> bool:
+        """Whether telling exams, quizzes and the rest apart changes what is in the feed."""
+        chosen = ENTRY_TYPES & (self.types or frozenset())
+        return bool(chosen) and chosen != ENTRY_TYPES
+
+
+def normalise(name: str) -> str:
+    """A subject name as it is compared: composed, without outer spaces, case-folded."""
+    return unicodedata.normalize("NFC", name).strip().casefold()
+
+
+def entry_type(category: str) -> str:
+    """exam, quiz or other, from the name of a Librus homework category."""
+    name = normalise(category)
+    for kind, words in _CATEGORY_WORDS.items():
+        if any(word in name for word in words):
+            return kind
+    return OTHER
+
+
+def _types(value: str) -> frozenset[str]:
+    types = frozenset(value.split(","))
+    if not types <= TYPES:
+        raise FilterError("types")
+    return types
+
+
+def _subjects(value: str) -> frozenset[str]:
+    names = [normalise(name) for name in value.split(",")]
+    valid = all(
+        name and len(name) <= MAX_SUBJECT_LENGTH and name.isprintable()
+        for name in names
+    )
+    if not valid or len(set(names)) > MAX_SUBJECTS:
+        raise FilterError("subjects")
+    return frozenset(names)
+
+
+def _cancelled(value: str) -> str:
+    if value not in (HIDE, SHOW, STRIKE):
+        raise FilterError("cancelled")
+    return value
+
+
+def _reminder(value: str) -> Reminder:
+    match = _REMINDER.fullmatch(value)
+    if match is None:
+        raise FilterError("reminder")
+    days, hour, minute = (int(part) for part in match.groups())
+    return Reminder(days, time(hour, minute))
+
+
+def parse_filter(args: MultiDict[str, str], kind: str) -> FeedFilter:
+    """The filter of a `kind` feed ("calendar" or "events"). Raises `FilterError`."""
+    given: dict[str, str] = {}
+    for name in _PARAMETERS:
+        values = args.getlist(name)
+        if not values:
+            continue
+        if len(values) > 1 or name not in _APPLIES[kind]:
+            raise FilterError(name)
+        given[name] = values[0]
+    return FeedFilter(
+        types=_types(given["types"]) if "types" in given else None,
+        subjects=_subjects(given["subjects"]) if "subjects" in given else None,
+        cancelled=_cancelled(given.get("cancelled", HIDE)),
+        reminder=_reminder(given["reminder"]) if "reminder" in given else None,
+    )

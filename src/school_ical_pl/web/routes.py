@@ -18,6 +18,7 @@ from school_ical_pl.cache import Reading
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import RateLimited
 from school_ical_pl.feeds import get_events_ics, get_ics
+from school_ical_pl.filters import FeedFilter, FilterError, parse_filter
 from school_ical_pl.links import child_ref, feed_id, feed_token, token_matches
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
@@ -37,11 +38,8 @@ def _multithreaded() -> bool:
     return bool(request.environ.get("wsgi.multithread"))
 
 
-def _last_good(
-    rt: Runtime, caches: dict[str, FeedCache], login: str
-) -> tuple[bytes, float] | None:
+def _last_good(rt: Runtime, cache: FeedCache | None) -> tuple[bytes, float] | None:
     """The last built feed and its age, or None when there is none."""
-    cache = caches.get(login)
     if cache is None or cache.ics is None:
         return None
     return cache.ics, rt.clock() - cache.ts
@@ -137,7 +135,7 @@ def _unavailable(error: Exception) -> Response:
 
 @dataclass(frozen=True)
 class _Feed:
-    build: Callable[[Runtime, str, Reading], bytes]
+    build: Callable[[Runtime, str, Reading, FeedFilter], bytes]
     last_good: Callable[[Runtime], dict[str, FeedCache]]
     label: str
 
@@ -164,6 +162,15 @@ def _stale(ics: bytes) -> Response:
     return _ics_response(ics, {"Warning": STALE_WARNING})
 
 
+def _requested_filter(kind: str) -> FeedFilter:
+    """The filter in the query string; raises `FilterError`, also for a query that is not text."""
+    try:
+        args = request.args
+    except UnicodeDecodeError:
+        raise FilterError("query") from None
+    return parse_filter(args, kind)
+
+
 def _serve_feed(
     find_login: Callable[[Runtime], str | None], kind: str, filename: str
 ) -> ResponseReturnValue:
@@ -174,6 +181,10 @@ def _serve_feed(
     the API layer. When a feed cannot be built, the last good one is served if it is not older
     than `max_stale`.
     """
+    try:
+        feed_filter = _requested_filter(kind)
+    except FilterError as e:
+        return Response(f"Invalid filter: {e}", status=400)
     rt = _runtime()
     background = _multithreaded()
     # Made first, so that its time budget covers the login and the child list as well.
@@ -190,11 +201,16 @@ def _serve_feed(
 
     feed = _FEEDS[kind]
     try:
-        ics = feed.build(rt, login, reading)
+        ics = feed.build(rt, login, reading, feed_filter)
     except Exception as e:
         ref = child_ref(rt.settings, login)
         log.exception(f"{feed.label} build failed for {ref}")
-        last = _last_good(rt, feed.last_good(rt), login)
+        copy = (
+            feed.last_good(rt).get(login)
+            if feed_filter == FeedFilter()
+            else rt.state.filtered.get((kind, login, feed_filter))
+        )
+        last = _last_good(rt, copy)
         if last is None or last[1] > rt.cache.max_stale:
             return _unavailable(e)
         log.warning(f"Serving stale {feed.label.lower()} cache for {ref}")
@@ -234,7 +250,7 @@ def _child_health(rt: Runtime, login: str, name: str) -> dict[str, object]:
         ("timetable", rt.state.caches),
         ("events", rt.state.event_caches),
     ):
-        last = _last_good(rt, caches, login)
+        last = _last_good(rt, caches.get(login))
         health[f"{feed}_cached"] = last is not None
         health[f"{feed}_age_seconds"] = None if last is None else int(last[1])
     return health

@@ -8,6 +8,7 @@ not served any more. One lock per key means concurrent requests trigger one upst
 import copy
 import logging
 import threading
+from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from school_ical_pl.errors import (
     Unreachable,
     UpstreamError,
 )
+from school_ical_pl.models import FeedCache
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,8 @@ RETRY_COOLDOWN_SECONDS = 60
 # timeouts and retries. Worst case measured in review: about 130 s on a cold start, about 173 s when
 # both portal tokens are dead after 8 idle days.
 REQUEST_BUDGET_SECONDS = 40
+# Filtered feeds are asked for by URL, so only this many last-good copies of them are kept.
+MAX_FILTERED_FEEDS = 64
 
 
 @dataclass(frozen=True)
@@ -196,6 +200,29 @@ class Cache:
         except RuntimeError:
             slot.lock.release()
             log.exception("Could not start a background refresh")
+
+
+class RecentFeeds:
+    """The last good copies of filtered feeds, the least recently built dropped first."""
+
+    def __init__(self, size: int = MAX_FILTERED_FEEDS) -> None:
+        self._size = size
+        self._feeds: OrderedDict[Hashable, FeedCache] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def put(self, key: Hashable, feed: FeedCache) -> None:
+        with self._lock:
+            self._feeds[key] = feed
+            self._feeds.move_to_end(key)
+            while len(self._feeds) > self._size:
+                self._feeds.popitem(last=False)
+
+    def get(self, key: Hashable) -> FeedCache | None:
+        with self._lock:
+            return self._feeds.get(key)
+
+    def __len__(self) -> int:
+        return len(self._feeds)
 
 
 class Reading:

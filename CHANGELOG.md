@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Feed filters in the query string: `types`, `subjects`, `cancelled=show|hide|strike`, and an
+  opt-in `reminder` (for example `1d@18:00`). Unfiltered feeds are unchanged.
+
 ### Changed
 
 - Event UIDs are now hashes (`UID_SCHEME=v2`, the default): the child's login is not readable in

@@ -13,9 +13,17 @@ from icalendar import Event as ICalEvent
 
 from school_ical_pl.api import api_get, get_lookups
 from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
-from school_ical_pl.calendars import new_calendar, to_ics
+from school_ical_pl.calendars import add_reminder, new_calendar, to_ics
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
+from school_ical_pl.filters import (
+    FREEDAY,
+    HIDE,
+    MEETING,
+    STRIKE,
+    FeedFilter,
+    entry_type,
+)
 from school_ical_pl.links import child_ref
 from school_ical_pl.models import (
     Exam,
@@ -101,14 +109,22 @@ def _section[M: (Exam, Meeting, FreeDay)](
 def _cached(
     rt: Runtime,
     login: str,
-    caches: dict[str, FeedCache],
-    build: Callable[[Runtime, str, Reading], bytes],
+    kind: str,
+    build: Callable[[Runtime, str, Reading, FeedFilter], bytes],
     reading: Reading,
+    feed_filter: FeedFilter,
 ) -> bytes:
     """Build the feed and keep it as the last good one, dated by the oldest data in it."""
-    caches.setdefault(login, FeedCache())
-    ics = build(rt, login, reading)
-    caches[login] = FeedCache(ics, rt.clock() - reading.oldest)
+    caches = rt.state.caches if kind == "calendar" else rt.state.event_caches
+    plain = feed_filter == FeedFilter()
+    if plain:
+        caches.setdefault(login, FeedCache())
+    ics = build(rt, login, reading, feed_filter)
+    entry = FeedCache(ics, rt.clock() - reading.oldest)
+    if plain:
+        caches[login] = entry
+    else:
+        rt.state.filtered.put((kind, login, feed_filter), entry)
     return ics
 
 
@@ -211,10 +227,10 @@ def _window(settings: Settings) -> Window:
     )
 
 
-def build_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
-    child_name = rt.state.children[login].name
-    settings = rt.settings
-    ttl = settings.cache_ttl
+def _events_sections(
+    rt: Runtime, login: str, reading: Reading
+) -> tuple[list[Exam], list[Meeting], list[FreeDay]]:
+    ttl = rt.settings.cache_ttl
     # Required section first: if Librus is unreachable, nothing else is tried.
     exams = _section(
         rt, login, reading, "HomeWorks", parse_exams, ttl=ttl, required=True
@@ -237,24 +253,75 @@ def build_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
         ttl=FREE_DAYS_TTL,
         required=False,
     )
+    return exams, meetings, free_days
+
+
+def _wanted_exams(
+    exams: list[Exam], lookups: Lookups, feed_filter: FeedFilter
+) -> list[Exam]:
+    """The entries the filter lets through.
+
+    A lookup that failed is empty. Filtering by it would drop entries without a sign, so the build
+    fails instead and the last good copy, or a 503, is served.
+    """
+    by_subject = feed_filter.subjects is not None
+    if by_subject and not lookups.subjects and any(x.subject_id for x in exams):
+        raise LookupError("no subject names to filter by")
+    by_type = feed_filter.needs_categories
+    if by_type and not lookups.hw_categories and any(x.category_id for x in exams):
+        raise LookupError("no category names to filter by")
+    return [
+        exam
+        for exam in exams
+        if feed_filter.wants_type(
+            entry_type(lookups.hw_categories.get(exam.category_id, ""))
+        )
+        and feed_filter.wants_subject(lookups.subjects.get(exam.subject_id, ""))
+    ]
+
+
+def build_events_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
+    child_name = rt.state.children[login].name
+    settings = rt.settings
+    exams, meetings, free_days = _events_sections(rt, login, reading)
     lookups = get_lookups(rt, login, reading)
 
-    cal = new_calendar("Synergia Wydarzenia", child_name, settings.tz)
     window = _window(settings)
-    for exam in exams:
-        if window.contains(exam.day):
-            cal.add_component(_exam_event(exam, lookups, login, settings))
-    for meeting in meetings:
-        if window.contains(meeting.day):
-            cal.add_component(_meeting_event(meeting, lookups, login, settings))
-    for free_day in free_days:
-        if window.overlaps(free_day.date_from, free_day.date_to):
-            cal.add_component(_free_day_event(free_day, login, settings))
+    in_window = [exam for exam in exams if window.contains(exam.day)]
+    events = [
+        _exam_event(exam, lookups, login, settings)
+        for exam in _wanted_exams(in_window, lookups, feed_filter)
+    ]
+    if feed_filter.wants_type(MEETING):
+        events += [
+            _meeting_event(meeting, lookups, login, settings)
+            for meeting in meetings
+            if window.contains(meeting.day)
+        ]
+    if feed_filter.wants_type(FREEDAY):
+        events += [
+            _free_day_event(free_day, login, settings)
+            for free_day in free_days
+            if window.overlaps(free_day.date_from, free_day.date_to)
+        ]
+
+    cal = new_calendar("Synergia Wydarzenia", child_name, settings.tz)
+    reminder = feed_filter.reminder
+    for event in events:
+        if reminder:
+            event = add_reminder(event, reminder.days_before, reminder.at, settings.tz)
+        cal.add_component(event)
     return to_ics(cal, reading.newest)
 
 
-def get_events_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
-    return _cached(rt, login, rt.state.event_caches, build_events_ics, reading)
+def get_events_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
+    return _cached(
+        rt, login, "events", build_events_ics, reading, feed_filter=feed_filter
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -268,6 +335,9 @@ def _lesson_event(lesson: Lesson, uid: str, settings: Settings) -> ICalEvent:
     summary = (
         f"[Zastępstwo] {lesson.subject}" if lesson.substitution else lesson.subject
     )
+    if lesson.cancelled:
+        # The label stays with `strike` too: not every calendar app shows STATUS.
+        summary = f"[Odwołane] {lesson.subject}"
     ev.add("summary", summary)
     ev.add(
         "dtstart",
@@ -312,7 +382,9 @@ def _week(rt: Runtime, login: str, reading: Reading, week_str: str) -> list[Less
     return reading.get(key, rt.settings.cache_ttl, load)
 
 
-def build_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
+def build_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
     child_name = rt.state.children[login].name
     settings = rt.settings
 
@@ -328,10 +400,20 @@ def build_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
 
     cal = new_calendar("Synergia", child_name, settings.tz)
     uids = lesson_uids(lessons, settings, login)
+    # UIDs come from the whole timetable, so a filter never changes them.
     for lesson, uid in zip(lessons, uids, strict=True):
-        cal.add_component(_lesson_event(lesson, uid, settings))
+        if lesson.cancelled and feed_filter.cancelled == HIDE:
+            continue
+        if not feed_filter.wants_subject(lesson.subject):
+            continue
+        event = _lesson_event(lesson, uid, settings)
+        if lesson.cancelled and feed_filter.cancelled == STRIKE:
+            event.add("status", "CANCELLED")
+        cal.add_component(event)
     return to_ics(cal, reading.newest)
 
 
-def get_ics(rt: Runtime, login: str, reading: Reading) -> bytes:
-    return _cached(rt, login, rt.state.caches, build_ics, reading)
+def get_ics(
+    rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
+) -> bytes:
+    return _cached(rt, login, "calendar", build_ics, reading, feed_filter=feed_filter)

@@ -141,6 +141,7 @@ def test_a_null_timetable_in_a_good_response_still_raises_and_is_not_cached_as_e
     """`{"Timetable": null}` raised AttributeError in the pre-models build; it must not become a skipped week."""
     from school_ical_pl.cache import Reading
     from school_ical_pl.feeds import build_ics
+    from school_ical_pl.filters import FeedFilter
 
     _signed_in(librus)
     librus.add_lookups()
@@ -150,7 +151,7 @@ def test_a_null_timetable_in_a_good_response_still_raises_and_is_not_cached_as_e
     assert client.get(auth("/")).status_code == 200  # signs in and loads the children
     rt = client.application.extensions["school_ical_pl"]
     with pytest.raises(AttributeError, match="items"):
-        build_ics(rt, LOGIN, Reading(rt.cache))
+        build_ics(rt, LOGIN, Reading(rt.cache), FeedFilter())
 
     response = client.get(auth(f"/{LOGIN}/calendar.ics"))
 

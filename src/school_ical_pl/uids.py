@@ -58,19 +58,37 @@ def _numbered(keys: Sequence[str], separator: str) -> list[str]:
     return numbered
 
 
+def _slot(lesson: Lesson) -> tuple[str, int]:
+    return lesson.date_key, lesson.number
+
+
 def _lesson_keys(lessons: Sequence[Lesson], separator: str) -> list[str]:
     """Date and lesson number; lessons that share a slot, as group splits do, add the discriminator.
 
-    So a substitute teacher keeps the UID of a lesson that is alone in its slot.
+    So a substitute teacher keeps the UID of a lesson that is alone in its slot. Only lessons that
+    take place count as sharing: a cancelled one, which a filter may show, never changes their UIDs.
+    A cancelled lesson keeps the plain key when it is all its slot holds.
     """
-    slots = Counter((lesson.date_key, lesson.number) for lesson in lessons)
+    active = Counter(_slot(x) for x in lessons if not x.cancelled)
+    cancelled = Counter(_slot(x) for x in lessons if x.cancelled)
     keys: list[str] = []
     for lesson in lessons:
+        slot = _slot(lesson)
+        alone = (
+            active[slot] == 0 and cancelled[slot] == 1
+            if lesson.cancelled
+            else active[slot] == 1
+        )
         key = f"{lesson.date_key}{separator}{lesson.number}"
-        if slots[lesson.date_key, lesson.number] > 1:
+        if not alone:
             key = f"{key}{separator}{_discriminator(lesson, separator)}"
         keys.append(key)
-    return _numbered(keys, separator)
+    # Number the lessons that take place first, so a cancelled twin never takes their key.
+    order = sorted(range(len(keys)), key=lambda i: lessons[i].cancelled)
+    numbered = dict(
+        zip(order, _numbered([keys[i] for i in order], separator), strict=True)
+    )
+    return [numbered[i] for i in range(len(keys))]
 
 
 def lesson_uids(lessons: Sequence[Lesson], settings: Settings, login: str) -> list[str]:

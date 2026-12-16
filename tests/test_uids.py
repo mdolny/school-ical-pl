@@ -156,3 +156,32 @@ def test_v1_uids_are_the_ones_subscribers_already_have():
     assert uids.lesson_uids([_lesson()], TEST_SETTINGS, LOGIN) == [
         f"librus-{LOGIN}-2026-03-04-1@{DOMAIN}"
     ]
+
+
+# --- Cancelled lessons, which filters can show ----------------------------------------------------
+
+
+@pytest.mark.parametrize("scheme", ["v1", "v2"])
+def test_cancelled_lessons_never_change_the_uid_of_a_lesson_that_takes_place(scheme):
+    settings = dataclasses.replace(TEST_SETTINGS, uid_scheme=scheme)
+    lesson = _lesson(subject_id=11, teacher_id=21)
+    gone = dataclasses.replace(lesson, cancelled=True)
+
+    active_only = _v2(lesson, settings=settings)
+    with_gone = _v2(gone, lesson, settings=settings)
+
+    assert with_gone[1] == active_only[0] != with_gone[0]
+
+
+@pytest.mark.parametrize("scheme", ["v1", "v2"])
+def test_a_cancelled_lesson_keeps_the_uid_it_had(scheme):
+    settings = dataclasses.replace(TEST_SETTINGS, uid_scheme=scheme)
+    one, two = _lesson(teacher_id=21), _lesson(teacher_id=22)
+
+    alone = _v2(one, settings=settings)
+    pair = _v2(one, two, settings=settings)
+
+    cancelled = dataclasses.replace(one, cancelled=True)
+    assert _v2(cancelled, settings=settings) == alone
+    cancelled_two = dataclasses.replace(two, cancelled=True)
+    assert _v2(one, cancelled_two, settings=settings)[1] == pair[1]

@@ -72,7 +72,7 @@ class FreeDay:
 
 @dataclass(frozen=True)
 class Lesson:
-    """One timetable lesson that is not cancelled and has start and end times.
+    """One timetable lesson that has start and end times.
 
     `date_key` is the date string exactly as the API sent it: it goes into the UID unchanged.
     """
@@ -87,6 +87,7 @@ class Lesson:
     # The two ids tell apart lessons that share a slot.
     subject_id: int | str | None = None
     teacher_id: int | str | None = None
+    cancelled: bool = False  # hidden unless the feed's filter asks for it
 
 
 @dataclass

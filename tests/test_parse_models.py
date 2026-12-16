@@ -162,7 +162,7 @@ def test_parse_free_days_with_a_null_end_date_still_raises():
         parse_free_days([{"DateFrom": "2026-03-05", "DateTo": None}], WINDOW)
 
 
-def test_parse_timetable_skips_cancelled_and_untimed_lessons_and_keeps_the_date_key():
+def test_parse_timetable_marks_cancelled_skips_untimed_and_keeps_the_date_key():
     lessons = parse_timetable(
         {
             "2026-03-05": [
@@ -183,8 +183,8 @@ def test_parse_timetable_skips_cancelled_and_untimed_lessons_and_keeps_the_date_
             ],
         }
     )
-    assert len(lessons) == 2
-    first, bare = lessons
+    assert [lesson.cancelled for lesson in lessons] == [True, False, False]
+    _, first, bare = lessons
     assert first.date_key == "2026-03-05"
     assert (first.subject, first.teacher, first.number, first.substitution) == (
         "Matematyka",

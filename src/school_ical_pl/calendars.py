@@ -1,9 +1,11 @@
-"""The RFC 5545 side both feeds share: the calendar skeleton, event stamps and time zones."""
+"""The RFC 5545 side both feeds share: the calendar skeleton, event stamps, time zones and
+reminders.
+"""
 
-from datetime import datetime
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from icalendar import Calendar
+from icalendar import Alarm, Calendar, Event
 
 from school_ical_pl import __version__
 
@@ -32,3 +34,22 @@ def to_ics(cal: Calendar, stamp: datetime) -> bytes:
     cal.add_missing_timezones()
     ics: bytes = cal.to_ical()
     return ics
+
+
+def add_reminder(event: Event, days_before: int, at: time, tz: ZoneInfo) -> Event:
+    """A copy of `event` that rings `days_before` days before its date, at `at` local time.
+
+    The trigger is relative to the start (midnight for an all-day event), in real time, so it
+    holds across a clock change.
+    """
+    start = event["dtstart"].dt
+    if not isinstance(start, datetime):
+        start = datetime.combine(start, time(), tz)
+    ring = datetime.combine(start.date() - timedelta(days=days_before), at, tz)
+    alarm = Alarm()
+    alarm.add("action", "DISPLAY")
+    alarm.add("description", event["summary"])
+    alarm.add("trigger", ring.astimezone(UTC) - start.astimezone(UTC))
+    reminded: Event = event.copy()
+    reminded.subcomponents = [*event.subcomponents, alarm]
+    return reminded

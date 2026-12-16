@@ -96,13 +96,11 @@ def parse_free_days(items: Iterable[JsonObject], window: Window) -> list[FreeDay
 
 
 def parse_timetable(timetable: JsonObject) -> list[Lesson]:
-    """The lessons of one week: not cancelled, with both times set."""
+    """The lessons of one week that have both times set, cancelled ones included and marked."""
     lessons: list[Lesson] = []
     for date_key, day_slots in timetable.items():
         for slot in day_slots:
             for lesson in slot:
-                if lesson.get("IsCanceled"):
-                    continue
                 hour_from = lesson.get("HourFrom", "")
                 hour_to = lesson.get("HourTo", "")
                 if not hour_from or not hour_to:
@@ -122,6 +120,7 @@ def parse_timetable(timetable: JsonObject) -> list[Lesson]:
                         substitution=bool(lesson.get("IsSubstitutionClass")),
                         subject_id=subject_obj.get("Id"),
                         teacher_id=teacher_obj.get("Id"),
+                        cancelled=bool(lesson.get("IsCanceled")),
                     )
                 )
     return lessons

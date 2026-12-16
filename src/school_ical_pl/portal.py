@@ -14,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup, Tag
 
 from school_ical_pl import http
-from school_ical_pl.cache import CHILDREN_TTL, Cache, Reading
+from school_ical_pl.cache import CHILDREN_TTL, Cache, Reading, RecentFeeds
 from school_ical_pl.config import (
     CLIENT_ID,
     PORTAL_API,
@@ -62,6 +62,8 @@ class State:
     # The last built feeds hold feed text and names of people, so they stay out of `repr` too.
     caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
     event_caches: dict[str, FeedCache] = field(default_factory=dict, repr=False)
+    # Filtered feeds, by (kind, login, filter); the two above hold the unfiltered ones.
+    filtered: RecentFeeds = field(default_factory=RecentFeeds, repr=False)
     # Password-login breaker: consecutive refused logins, and the clock reading before which no
     # new login is tried (None while the breaker is closed).
     login_failures: int = 0

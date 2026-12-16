@@ -125,6 +125,26 @@ exits if it listens anywhere else. The Docker image listens on all interfaces in
 the container, so it does not start with `REQUIRE_AUTH=false`. Other WSGI servers and
 `flask run` are not checked.
 
+## Filters and reminders
+
+Add these to a feed URL, after the token, joined with `&`:
+
+| Parameter | Feed | Values |
+|---|---|---|
+| `types` | events | Any of `exam,quiz,other,meeting,freeday`, comma-separated. `exam` is a category named *sprawdzian*, *praca klasowa* or *klasówka*, `quiz` one named *kartkówka*, `other` every other homework entry. |
+| `subjects` | both | Subject names as Librus writes them, comma-separated, case ignored (up to 20). In the events feed, meetings and free days stay, and entries without a subject are left out. |
+| `cancelled` | calendar | `hide` (default), `show` (marked `[Odwołane]`), `strike` (marked, and `STATUS:CANCELLED`). |
+| `reminder` | events | `<days>d@<HH:MM>`, 0 to 7 days before: `1d@18:00` is the day before at 18:00. Off by default. |
+
+For example `…/events.ics?token=<TOKEN>&types=exam,quiz&reminder=1d@18:00`. An invalid value, a
+repeated parameter or one the feed does not take gets 400. Other parameters are ignored.
+
+- A filtered link is not a restriction: whoever has it can change or remove the filters.
+- Each calendar app decides whether to ring for reminders in a subscribed calendar (not tried with
+  any app).
+- If Librus does not give the subject or category names a filter needs, the feed serves its last
+  good copy of that filter, or answers 503, rather than leaving entries out.
+
 ## Event UIDs
 
 Calendar apps tell events apart by their UID. In `v2` it is a SHA-1 hash of the parent's email
@@ -197,7 +217,7 @@ The events calendar includes the following, each prefixed with a tag:
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
 (TTL, stale data, one fetch per key), `calendars.py`
-(calendar skeleton, event stamps, time zones), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(calendar skeleton, event stamps, time zones, reminders), `filters.py` (feed filters from the query string), `uids.py` (event UIDs, both schemes), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
 (the two iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
 the loopback check). `gunicorn.conf.py` runs that check when gunicorn starts.
 Importing the package reads no environment and starts nothing.
