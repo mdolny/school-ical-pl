@@ -1,5 +1,6 @@
 """The application factory."""
 
+import logging
 import time
 from collections.abc import Callable
 
@@ -9,6 +10,8 @@ from school_ical_pl.config import Settings
 from school_ical_pl.portal import Runtime, ensure_ready, portal_auth
 from school_ical_pl.web.routes import bp
 
+log = logging.getLogger(__name__)
+
 
 def create_app(
     settings: Settings, *, clock: Callable[[], float] = time.monotonic
@@ -17,8 +20,11 @@ def create_app(
 
     `clock` is the monotonic clock behind every cache and token age; tests pass a fake one.
     """
-    if settings.require_auth and not settings.access_token:
-        raise ValueError("access_token is required when require_auth is true")
+    problem = settings.problem()
+    if problem:
+        raise ValueError(problem)
+    if not settings.require_auth:
+        log.warning("REQUIRE_AUTH=false: for local development only, on loopback")
     app = Flask("school_ical_pl")
     app.extensions["school_ical_pl"] = Runtime(settings=settings, clock=clock)
     app.register_blueprint(bp)

@@ -6,8 +6,8 @@ services:
     ports:
       # Local only. Put an HTTPS reverse proxy in front to reach it from elsewhere.
       - "127.0.0.1:8082:8080"
-    # TIMEZONE, WEEKS_AHEAD, CACHE_TTL_SECONDS and UID_DOMAIN come from .env
-    # (the app has defaults for each).
+    # TIMEZONE, WEEKS_AHEAD, CACHE_TTL_SECONDS, UID_DOMAIN, FEED_TOKENS_MODE and
+    # FEED_TOKEN_REVISIONS come from .env (the app has defaults for each).
     env_file: .env
     read_only: true
     tmpfs:

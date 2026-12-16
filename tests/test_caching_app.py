@@ -13,6 +13,7 @@ from conftest import (
     LOGIN,
     LOGIN_2,
     PORTAL,
+    TEST_ACCESS_TOKEN,
     TEST_SETTINGS,
     TOKEN_URL,
     auth,
@@ -112,7 +113,11 @@ def test_the_cached_data_is_filtered_by_the_window_of_the_day_it_is_served(
 
 
 def test_a_cache_ttl_below_thirty_minutes_is_raised_to_thirty(caplog):
-    env = {"LIBRUS_EMAIL": "p@example.invalid", "LIBRUS_PASS": "x", "ACCESS_TOKEN": "t"}
+    env = {
+        "LIBRUS_EMAIL": "p@example.invalid",
+        "LIBRUS_PASS": "x",
+        "ACCESS_TOKEN": TEST_ACCESS_TOKEN,
+    }
 
     assert Settings.from_env({**env, "CACHE_TTL_SECONDS": "60"}).cache_ttl == HALF_HOUR
     assert dataclasses.replace(TEST_SETTINGS, cache_ttl=0).cache_ttl == HALF_HOUR

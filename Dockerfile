@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ src/
-COPY app.py .
+COPY app.py gunicorn.conf.py ./
 
 # Create non-root user
 RUN addgroup --system --gid 1001 appgroup && \
@@ -25,4 +25,4 @@ EXPOSE 8080
 
 # One worker, because the cache is in its memory; four threads, so a slow Librus call does not block
 # /health or cached feeds, and stale data is refreshed in the background.
-CMD ["gunicorn", "-k", "gthread", "-w", "1", "--threads", "4", "-b", "0.0.0.0:8080", "--timeout", "120", "--preload", "app:app"]
+CMD ["gunicorn", "-c", "gunicorn.conf.py", "-k", "gthread", "-w", "1", "--threads", "4", "-b", "0.0.0.0:8080", "--timeout", "120", "--preload", "app:app"]

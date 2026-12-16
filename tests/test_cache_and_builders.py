@@ -1,6 +1,6 @@
 """Caching, token ageing, lookups and the per-feed filtering rules, as they behave today."""
 
-from conftest import LOGIN, auth, load_app_copy
+from conftest import LOGIN, TEST_ACCESS_TOKEN, auth, load_app_copy
 from icalendar import Calendar
 
 TTL = 1800  # CACHE_TTL_SECONDS default
@@ -65,7 +65,7 @@ def test_a_custom_ttl_applies(monkeypatch, librus, frozen_time, clock):
     module = load_app_copy(
         monkeypatch,
         clock,
-        ACCESS_TOKEN="t",
+        ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         CACHE_TTL_SECONDS="3600",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
@@ -73,12 +73,12 @@ def test_a_custom_ttl_applies(monkeypatch, librus, frozen_time, clock):
     librus.add_all()
     http = module.app.test_client()
 
-    http.get(f"/{LOGIN}/calendar.ics?token=t")
+    http.get(auth(f"/{LOGIN}/calendar.ics"))
     clock.advance(TTL + 1)
-    http.get(f"/{LOGIN}/calendar.ics?token=t")
+    http.get(auth(f"/{LOGIN}/calendar.ics"))
     assert librus.calls_to("Timetables") == 4  # still fresh for the longer TTL
     clock.advance(TTL)
-    http.get(f"/{LOGIN}/calendar.ics?token=t")
+    http.get(auth(f"/{LOGIN}/calendar.ics"))
 
     assert librus.calls_to("Timetables") == 8
 
@@ -89,14 +89,14 @@ def test_weeks_ahead_limits_the_timetable_requests(
     module = load_app_copy(
         monkeypatch,
         clock,
-        ACCESS_TOKEN="t",
+        ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         WEEKS_AHEAD="2",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
     )
     librus.add_all()
 
-    module.app.test_client().get(f"/{LOGIN}/calendar.ics?token=t")
+    module.app.test_client().get(auth(f"/{LOGIN}/calendar.ics"))
 
     assert librus.calls_to("Timetables") == 2
 
@@ -107,7 +107,7 @@ def test_uid_domain_is_configurable_and_lands_in_every_uid_but_not_the_prodid(
     module = load_app_copy(
         monkeypatch,
         clock,
-        ACCESS_TOKEN="t",
+        ACCESS_TOKEN=TEST_ACCESS_TOKEN,
         UID_DOMAIN="cal.example.test",
         LIBRUS_EMAIL="parent@example.invalid",
         LIBRUS_PASS="x",
@@ -116,7 +116,7 @@ def test_uid_domain_is_configurable_and_lands_in_every_uid_but_not_the_prodid(
     http = module.app.test_client()
 
     for feed in ("calendar", "events"):
-        calendar = Calendar.from_ical(http.get(f"/{LOGIN}/{feed}.ics?token=t").data)
+        calendar = Calendar.from_ical(http.get(auth(f"/{LOGIN}/{feed}.ics")).data)
         assert "cal.example.test" not in str(calendar["PRODID"])
         assert all(
             str(e["UID"]).endswith("@cal.example.test")

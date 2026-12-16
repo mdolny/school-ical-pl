@@ -21,7 +21,7 @@ from responses import matchers
 from school_ical_pl.config import Settings
 from school_ical_pl.web.app import create_app
 
-TEST_ACCESS_TOKEN = "test-access-token"
+TEST_ACCESS_TOKEN = "test-access-token-0123456789abcdef"  # 32 at least
 TEST_SETTINGS = Settings(
     librus_email="parent@example.invalid",
     librus_pass="test-password",

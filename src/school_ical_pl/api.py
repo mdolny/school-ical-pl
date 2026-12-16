@@ -14,6 +14,7 @@ from school_ical_pl.errors import (
     json_object,
     send,
 )
+from school_ical_pl.links import child_ref
 from school_ical_pl.models import JsonObject, Lookups
 from school_ical_pl.parse import parse_hw_categories, parse_subjects, parse_users
 from school_ical_pl.portal import Runtime, get_api_token, renew_api_token
@@ -62,15 +63,17 @@ def _lookup(
         try:
             table = parse(api_get(rt, login, endpoint))
         except FeatureUnavailable as e:
-            log.warning(f"{endpoint} is not available for {login}: {e}")
+            ref = child_ref(rt.settings, login)
+            log.warning(f"{endpoint} is not available for {ref}: {e}")
             return {}
-        log.info(f"Loaded {len(table)} {label} for {login}")
+        log.info(f"Loaded {len(table)} {label} for {child_ref(rt.settings, login)}")
         return table
 
     try:
         return reading.get((login, endpoint), LOOKUPS_TTL, load, tolerated=True)
     except Exception as e:
-        log.warning(f"Failed to load {endpoint} for {login}: {e}", exc_info=True)
+        ref = child_ref(rt.settings, login)
+        log.warning(f"Failed to load {endpoint} for {ref}: {e}", exc_info=True)
         return {}
 
 

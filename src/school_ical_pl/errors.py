@@ -57,7 +57,13 @@ class CircuitOpen(AuthFailed):
 
 
 class PortalChanged(UpstreamError):
-    """The portal no longer looks the way this code expects (no redirect code, missing JSON keys)."""
+    """The portal no longer looks the way this code expects (no redirect code, missing JSON keys).
+
+    The message names the failed step; printed, it carries the PORTAL_CHANGED log tag.
+    """
+
+    def __str__(self) -> str:  # not in the message itself: a copy would tag it twice
+        return f"PORTAL_CHANGED {super().__str__()}"
 
 
 class FeatureUnavailable(UpstreamError):

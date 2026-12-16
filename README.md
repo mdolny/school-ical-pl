@@ -41,6 +41,8 @@ and any other iCal-compatible app.
    ACCESS_TOKEN=<output of: python3 -c "import secrets; print(secrets.token_urlsafe(32))">
    ```
 
+   `ACCESS_TOKEN` needs at least 32 characters, or the service does not start.
+
 4. Build and start the service:
    ```bash
    docker compose up -d --build
@@ -58,18 +60,28 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `TIMEZONE` | `Europe/Warsaw` | Timezone for calendar events |
 | `WEEKS_AHEAD` | `4` | Number of weeks to fetch ahead |
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
-| `ACCESS_TOKEN` | *(required)* | Secret token for feed URLs. All endpoints except `/health` require `?token=<value>`. |
-| `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. Set to `false` only for local development. |
+| `ACCESS_TOKEN` | *(required)* | Secret, at least 32 characters. Opens `/` and the `/health` details, and in `shared` mode every feed. Feed ids and per-feed tokens are derived from it, so changing it changes every feed URL. |
+| `FEED_TOKENS_MODE` | `shared` | `shared`: every feed URL carries `ACCESS_TOKEN`. `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. |
+| `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
+| `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
 
 ## API endpoints
 
-| Endpoint | Auth | Description |
+| Endpoint | Token | Description |
 |---|---|---|
-| `GET /?token=<TOKEN>` | yes | Lists all child accounts with calendar URLs |
-| `GET /<login>/calendar.ics?token=<TOKEN>` | yes | Timetable calendar for a child |
-| `GET /<login>/events.ics?token=<TOKEN>` | yes | Events calendar (exams, meetings, free days) |
-| `GET /health` | no | Basic health check (returns `{"status":"ok"}`). Pass `?token=<TOKEN>` for login and breaker state and the age of each feed's data. |
+| `GET /?token=<ACCESS_TOKEN>` | `ACCESS_TOKEN` | Lists the children with their feed ids and feed URLs |
+| `GET /feeds/<feed_id>/calendar.ics?token=<TOKEN>` | the feed's | Timetable calendar for a child |
+| `GET /feeds/<feed_id>/events.ics?token=<TOKEN>` | the feed's | Events calendar (exams, meetings, free days) |
+| `GET /<login>/calendar.ics?token=<TOKEN>` | the feed's | Older address of the timetable, kept for existing subscriptions |
+| `GET /<login>/events.ics?token=<TOKEN>` | the feed's | Older address of the events calendar |
+| `GET /health` | none | Basic health check (returns `{"status":"ok"}`). Pass `?token=<ACCESS_TOKEN>` for login and breaker state and the age of each feed's data. |
+
+"The feed's" token is `ACCESS_TOKEN` in `shared` mode and that one feed's token in `per-feed` mode.
+`feed_id` does not reveal the child's Librus login. A wrong or missing token gets 401, an unknown feed 404.
+
+Feeds carry an `ETag` and `Cache-Control: private, max-age=900`; a request with a matching
+`If-None-Match` gets 304. The bytes change only when the data does.
 
 ## Calendar subscription
 
@@ -77,7 +89,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
    ```bash
    python3 -c "import secrets; print(secrets.token_urlsafe(32))"
    ```
-2. Visit `/?token=<TOKEN>` to get the subscription URLs with the token
+2. Visit `/?token=<ACCESS_TOKEN>` to get the subscription URLs with their tokens
    already embedded.
 3. Copy the URL and add it as a calendar subscription:
    - **Google Calendar** — Settings → Add calendar → From URL
@@ -85,7 +97,28 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
    - **Outlook** — Add calendar → Subscribe from web
 
 Calendar apps fetch the feed on their own schedule. Anyone with a feed URL can
-read it, so treat the URL like a password.
+read it, so treat the URL like a password. The token is in the query string, so
+**set your reverse proxy not to log query strings**.
+
+Switching to `FEED_TOKENS_MODE=per-feed` ends every subscription that carries
+`ACCESS_TOKEN`: subscribe again with the URLs from `/`.
+
+### Revoking a link
+
+- **One feed** (`per-feed` mode): take its `feed_id` from `/`, set for example
+  `FEED_TOKEN_REVISIONS=<feed_id>/events=1` in `.env` and recreate the container
+  (`docker compose up -d`). The old link now answers 401; `/` shows the new one.
+  To revoke that feed again, raise the number. Keep the entry: removing it
+  brings the first link back.
+- **All feeds** (either mode): change `ACCESS_TOKEN`. Every URL changes.
+
+### Running without auth
+
+With `REQUIRE_AUTH=false` the service only listens on loopback: `python app.py` binds
+`127.0.0.1`, and gunicorn started with `-c gunicorn.conf.py` (or from this directory)
+exits if it listens anywhere else. The Docker image listens on all interfaces inside
+the container, so it does not start with `REQUIRE_AUTH=false`. Other WSGI servers and
+`flask run` are not checked.
 
 ## Caching
 
@@ -116,8 +149,10 @@ The events calendar includes the following, each prefixed with a tag:
 
 ## Security
 
-- **Auth required by default** — the service will not start without `ACCESS_TOKEN`
-  unless `REQUIRE_AUTH=false` is explicitly set (intended for local dev only).
+- **Auth required by default** — the service will not start without an `ACCESS_TOKEN`
+  of 32 characters or more unless `REQUIRE_AUTH=false` is set (local dev, loopback only).
+- **Nothing private in the logs** — tokens, query strings and Librus logins are not
+  logged at INFO and above; children's names appear only at DEBUG.
 - **Constant-time token comparison** — prevents timing attacks on the auth token.
 - **Minimal public `/health`** — only returns `{"status":"ok"}`. Detailed diagnostics
   (child names, cache age, breaker state) require a valid token.
@@ -137,14 +172,16 @@ The events calendar includes the following, each prefixed with a tag:
 accounts, runtime state), `api.py` (API calls, lookup tables), `parse.py` (Librus JSON to typed models),
 `errors.py` (the error classes and the HTTP-status mapping), `http.py` (GET with retries), `cache.py`
 (TTL, stale data, one fetch per key), `calendars.py`
-(calendar skeleton, event stamps, time zones, lesson UIDs), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
-(the two iCalendar builders, which consume the models), `web/` (`create_app` factory and routes).
+(calendar skeleton, event stamps, time zones, lesson UIDs), `links.py` (feed ids and link tokens), `models.py` (the dataclasses: `Exam`, `Meeting`, `FreeDay`, `Lesson`, `Window`, `Lookups`, ...), `feeds.py`
+(the two iCalendar builders, which consume the models), `web/` (`create_app` factory, routes and
+the loopback check). `gunicorn.conf.py` runs that check when gunicorn starts.
 Importing the package reads no environment and starts nothing.
 
 Failure handling: an upstream error never produces an empty calendar. A feed is then built from older
 data or served from the last good copy (with a `Warning: 110` header), or answered with 503 and
 `Retry-After` (300 s, or what Librus asked for). GETs get three tries for timeouts, 5xx and a short
 `Retry-After`; login and token POSTs are never retried.
+When the portal no longer looks as expected, the log line says `PORTAL_CHANGED` and the step.
 A 401 first renews the API token, then the portal token, and only then logs in with the password;
 password logins back off 15 min, 1 h, then 6 h after a refusal (60 s after a timeout or 5xx).
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import LOGIN, TEST_SETTINGS, FakeClock, auth
+from conftest import LOGIN, TEST_ACCESS_TOKEN, TEST_SETTINGS, FakeClock, auth
 from flask import Flask
 
 from school_ical_pl.config import Settings
@@ -19,7 +19,7 @@ ROOT = Path(__file__).parent.parent
 MINIMAL_ENV = {
     "LIBRUS_EMAIL": "parent@example.invalid",
     "LIBRUS_PASS": "x",
-    "ACCESS_TOKEN": "t",
+    "ACCESS_TOKEN": TEST_ACCESS_TOKEN,
 }
 
 
@@ -66,11 +66,11 @@ def test_settings_from_env_reads_the_process_environment_by_default(monkeypatch)
 def test_settings_do_not_print_secrets():
     text = repr(
         Settings.from_env(
-            {**MINIMAL_ENV, "LIBRUS_PASS": "hunter2", "ACCESS_TOKEN": "tok"}
+            {**MINIMAL_ENV, "LIBRUS_PASS": "hunter2", "ACCESS_TOKEN": "s3cret-" * 5}
         )
     )
 
-    assert "hunter2" not in text and "tok" not in text
+    assert "hunter2" not in text and "s3cret" not in text
 
 
 def test_settings_are_immutable():
@@ -101,14 +101,14 @@ def test_fake_settings_drive_the_feeds(librus, frozen_time, clock):
     fake = Settings(
         librus_email="a@example.invalid",
         librus_pass="x",
-        access_token="t",
+        access_token=TEST_ACCESS_TOKEN,
         weeks_ahead=1,
         uid_domain="fake.example.test",
     )
     http = create_app(fake, clock=clock.monotonic).test_client()
     librus.add_all()
 
-    response = http.get(f"/{LOGIN}/calendar.ics?token=t")
+    response = http.get(auth(f"/{LOGIN}/calendar.ics"))
 
     assert response.status_code == 200
     assert librus.calls_to("Timetables") == 1

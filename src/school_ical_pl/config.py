@@ -6,9 +6,11 @@ Nothing here reads the environment, the network or the logging configuration at 
 
 import logging
 import os
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import NoReturn
 from zoneinfo import ZoneInfo
 
 log = logging.getLogger(__name__)
@@ -20,6 +22,9 @@ DEFAULT_TIMEZONE = "Europe/Warsaw"
 # Domain part of event UIDs and PRODID. Changing it later makes calendar apps
 # treat every event as new, so keep it stable once feeds are subscribed.
 DEFAULT_UID_DOMAIN = "school-ical-pl.invalid"
+MIN_TOKEN_LENGTH = 32  # ACCESS_TOKEN: the secret behind every link (security M1)
+SHARED, PER_FEED = "shared", "per-feed"  # FEED_TOKENS_MODE
+_REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events))=([1-9][0-9]{0,8})")
 
 # --- Librus portal constants (from szkolny-eu reverse engineering) ---
 PORTAL_AUTHORIZE = "https://portal.librus.pl/konto-librus/redirect/dru"
@@ -36,6 +41,25 @@ def _default_tz() -> ZoneInfo:
     return ZoneInfo(DEFAULT_TIMEZONE)
 
 
+def auth_required(env: Mapping[str, str]) -> bool:
+    return env.get("REQUIRE_AUTH", "true").lower() in ("1", "true", "yes")
+
+
+def _parse_revisions(value: str) -> dict[str, int]:
+    """`<feed_id>/<kind>=<n>,...`. The error never repeats the value: it may be a pasted secret."""
+    revisions: dict[str, int] = {}
+    entries = [e.strip() for e in value.split(",") if e.strip()]
+    for number, entry in enumerate(entries, start=1):
+        match = _REVISION.fullmatch(entry)
+        if match is None or match[1] in revisions:
+            raise ValueError(
+                f"FEED_TOKEN_REVISIONS: entry {number} is not a new "
+                "<feed_id>/<calendar|events>=<n>"
+            )
+        revisions[match[1]] = int(match[2])
+    return revisions
+
+
 @dataclass(frozen=True)
 class Settings:
     """Application settings. `from_env` keeps the variable names and defaults the app always had."""
@@ -48,6 +72,9 @@ class Settings:
     access_token: str = field(default="", repr=False)
     require_auth: bool = True
     uid_domain: str = DEFAULT_UID_DOMAIN
+    feed_tokens_mode: str = SHARED
+    # "<feed_id>/<kind>" -> how often that feed's link has been revoked
+    token_revisions: Mapping[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.cache_ttl < MIN_CACHE_TTL_SECONDS:
@@ -57,13 +84,31 @@ class Settings:
             )
             object.__setattr__(self, "cache_ttl", MIN_CACHE_TTL_SECONDS)
 
+    def problem(self) -> str | None:
+        """Why the app must not start with these settings, or None."""
+        if self.require_auth and not self.access_token:
+            return "ACCESS_TOKEN (access_token) is not set but REQUIRE_AUTH is true"
+        if self.access_token and len(self.access_token) < MIN_TOKEN_LENGTH:
+            return f"ACCESS_TOKEN (access_token) needs at least {MIN_TOKEN_LENGTH} characters"
+        if self.feed_tokens_mode not in (SHARED, PER_FEED):
+            return f"FEED_TOKENS_MODE must be {SHARED} or {PER_FEED}"
+        if self.feed_tokens_mode == PER_FEED and not self.access_token:
+            return "FEED_TOKENS_MODE=per-feed needs ACCESS_TOKEN"
+        if self.token_revisions and self.feed_tokens_mode != PER_FEED:
+            return "FEED_TOKEN_REVISIONS needs FEED_TOKENS_MODE=per-feed"
+        return None
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> "Settings":
         """Read the settings. Missing LIBRUS_EMAIL or LIBRUS_PASS raise KeyError.
 
-        Exits with status 1 when REQUIRE_AUTH is on but ACCESS_TOKEN is empty, as before.
+        Exits with status 1 when the access-token settings cannot work (see `problem`).
         """
         env = os.environ if environ is None else environ
+        try:
+            revisions = _parse_revisions(env.get("FEED_TOKEN_REVISIONS", ""))
+        except ValueError as e:
+            _refuse(str(e))
         settings = cls(
             librus_email=env["LIBRUS_EMAIL"],
             librus_pass=env["LIBRUS_PASS"],
@@ -71,17 +116,20 @@ class Settings:
             weeks_ahead=int(env.get("WEEKS_AHEAD", str(DEFAULT_WEEKS_AHEAD))),
             tz=ZoneInfo(env.get("TIMEZONE", DEFAULT_TIMEZONE)),
             access_token=env.get("ACCESS_TOKEN", ""),
-            require_auth=env.get("REQUIRE_AUTH", "true").lower()
-            in ("1", "true", "yes"),
+            require_auth=auth_required(env),
             uid_domain=env.get("UID_DOMAIN", DEFAULT_UID_DOMAIN),
+            feed_tokens_mode=env.get("FEED_TOKENS_MODE", SHARED),
+            token_revisions=revisions,
         )
-        if settings.require_auth and not settings.access_token:
-            log.critical(
-                "ACCESS_TOKEN is not set but REQUIRE_AUTH is true. "
-                "Set ACCESS_TOKEN or set REQUIRE_AUTH=false for local development."
-            )
-            sys.exit(1)
+        problem = settings.problem()
+        if problem:
+            _refuse(problem)
         return settings
+
+
+def _refuse(problem: str) -> NoReturn:
+    log.critical(problem)
+    sys.exit(1)
 
 
 def configure_logging() -> None:
@@ -89,3 +137,5 @@ def configure_logging() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
+    # The dev server logs every request line at INFO, query string and token included.
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)

@@ -36,6 +36,7 @@ from school_ical_pl.errors import (
     json_object,
     send,
 )
+from school_ical_pl.links import child_ref, feed_id
 from school_ical_pl.models import Child, FeedCache, JsonObject
 
 log = logging.getLogger(__name__)
@@ -299,9 +300,19 @@ def load_children(rt: Runtime) -> dict[str, Child]:
         except (KeyError, TypeError):
             raise PortalChanged("account list: expected keys are missing") from None
         rt.state.children = children
-    names = [c.name for c in children.values()]
-    log.info(f"Found {len(names)} child account(s): {names}")
+    _log_children(rt.settings, children)
     return children
+
+
+def _log_children(settings: Settings, children: dict[str, Child]) -> None:
+    """Names only at DEBUG; also say which revocations match no feed (a typo revokes nothing)."""
+    log.info(f"Found {len(children)} child account(s)")
+    for login, child in children.items():
+        log.debug(f"{child_ref(settings, login)} is {child.name}")
+    feeds = {feed_id(settings, login) for login in children}
+    unknown = [k for k in settings.token_revisions if k.split("/")[0] not in feeds]
+    if unknown:
+        log.warning(f"FEED_TOKEN_REVISIONS names {len(unknown)} unknown feed(s)")
 
 
 def renew_api_token(rt: Runtime, login: str, rejected: str | None = None) -> str:
@@ -330,7 +341,7 @@ def renew_api_token(rt: Runtime, login: str, rejected: str | None = None) -> str
             raise PortalChanged("API token: accessToken is missing") from None
         child.api_token = token
         child.api_token_ts = rt.clock()
-    log.info(f"API token refreshed for {child.name}")
+    log.info(f"API token refreshed for {child_ref(rt.settings, login)}")
     return token
 
 

@@ -1,15 +1,24 @@
-"""HTTP routes and the access-token check."""
+"""HTTP routes and the token check.
 
-import hmac
+`/feeds/<feed_id>/<kind>.ics` is the canonical address of a feed; `/<login>/<kind>.ics` is the old
+one, kept as an alias. A feed takes its link token (see `links`); `/` and the `/health` details take
+ACCESS_TOKEN.
+"""
+
+import hashlib
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
+from urllib.parse import urlencode
 
 from flask import Blueprint, Response, abort, current_app, jsonify, request
 from flask.typing import ResponseReturnValue
 
 from school_ical_pl.cache import Reading
+from school_ical_pl.config import Settings
 from school_ical_pl.errors import RateLimited
 from school_ical_pl.feeds import get_events_ics, get_ics
+from school_ical_pl.links import child_ref, feed_id, feed_token, token_matches
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
 
@@ -38,21 +47,58 @@ def _last_good(
     return cache.ics, rt.clock() - cache.ts
 
 
+def _given_token() -> str:
+    """The `token` parameter; "" when the query string is not even text (raw bytes, L1)."""
+    try:
+        return request.args.get("token", "")
+    except UnicodeDecodeError:
+        return ""
+
+
+def _expected_token(settings: Settings) -> str:
+    """The token this request needs: a feed's link token, else ACCESS_TOKEN.
+
+    Computed from the URL alone, so nothing goes upstream for a request without it.
+    """
+    args = request.view_args or {}
+    kind = args.get("kind")
+    if kind is None:
+        return settings.access_token
+    fid = args.get("feed_id") or feed_id(settings, args["login"])
+    return feed_token(settings, fid, kind)
+
+
 @bp.before_app_request
 def _check_token() -> None:
-    rt = _runtime()
-    if not rt.settings.access_token:
+    settings = _runtime().settings
+    if not settings.access_token:
         return  # token not configured, allow all (REQUIRE_AUTH=false only)
     if request.path == "/health":
         return  # health endpoint stays open for monitoring
-    token = request.args.get("token", "")
-    if not token or not hmac.compare_digest(token, rt.settings.access_token):
+    token = _given_token()
+    if not token or not token_matches(token, _expected_token(settings)):
         abort(401)
 
 
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+
+def _feed_url(settings: Settings, fid: str, kind: str) -> str:
+    token = feed_token(settings, fid, kind)
+    query = f"?{urlencode({'token': token})}" if token else ""
+    return f"/feeds/{fid}/{kind}.ics{query}"
+
+
+def _index_entry(settings: Settings, login: str, name: str) -> dict[str, str]:
+    fid = feed_id(settings, login)
+    return {
+        "name": name,
+        "feed_id": fid,
+        "timetable_url": _feed_url(settings, fid, "calendar"),
+        "events_url": _feed_url(settings, fid, "events"),
+    }
 
 
 @bp.route("/")
@@ -63,15 +109,10 @@ def index() -> ResponseReturnValue:
     except Exception:
         log.exception("Startup failed")
         return jsonify({"error": "Service temporarily unavailable"}), 503
-    qs = f"?token={rt.settings.access_token}" if rt.settings.access_token else ""
     return jsonify(
         {
             "calendars": {
-                login: {
-                    "name": c.name,
-                    "timetable_url": f"/{login}/calendar.ics{qs}",
-                    "events_url": f"/{login}/events.ics{qs}",
-                }
+                login: _index_entry(rt.settings, login, c.name)
                 for login, c in rt.state.children.items()
             }
         }
@@ -82,6 +123,7 @@ def index() -> ResponseReturnValue:
 RETRY_AFTER_SECONDS = 300
 STALE_WARNING = '110 - "Response is stale"'
 _ICS_TYPE = "text/calendar; charset=utf-8"  # passed as content_type: Flask adds none
+MAX_AGE_SECONDS = 900  # how long a client may reuse a feed without asking
 
 
 def _unavailable(error: Exception) -> Response:
@@ -93,12 +135,37 @@ def _unavailable(error: Exception) -> Response:
     )
 
 
+@dataclass(frozen=True)
+class _Feed:
+    build: Callable[[Runtime, str, Reading], bytes]
+    last_good: Callable[[Runtime], dict[str, FeedCache]]
+    label: str
+
+
+_FEEDS = {
+    "calendar": _Feed(get_ics, lambda rt: rt.state.caches, "Calendar"),
+    "events": _Feed(
+        get_events_ics, lambda rt: rt.state.event_caches, "Events calendar"
+    ),
+}
+
+
+def _ics_response(ics: bytes, headers: dict[str, str]) -> Response:
+    """The feed with an ETag of its bytes; 304 when the client already has exactly these."""
+    response = Response(ics, content_type=_ICS_TYPE, headers=headers)
+    response.set_etag(hashlib.sha256(ics).hexdigest())
+    response.cache_control.private = True
+    response.cache_control.max_age = MAX_AGE_SECONDS
+    response.make_conditional(request)
+    return response
+
+
+def _stale(ics: bytes) -> Response:
+    return _ics_response(ics, {"Warning": STALE_WARNING})
+
+
 def _serve_feed(
-    login: str,
-    get_feed: Callable[[Runtime, str, Reading], bytes],
-    caches: Callable[[Runtime], dict[str, FeedCache]],
-    filename: str,
-    label: str,
+    find_login: Callable[[Runtime], str | None], kind: str, filename: str
 ) -> ResponseReturnValue:
     """Serve one child's feed: fresh, else from stale data with a Warning, else 503. Never an
     empty one.
@@ -117,47 +184,47 @@ def _serve_feed(
         log.exception("Auth error")
         return _unavailable(e)
 
-    if login not in rt.state.children:
+    login = find_login(rt)
+    if login is None:
         return Response("Not found", status=404)
 
+    feed = _FEEDS[kind]
     try:
-        ics = get_feed(rt, login, reading)
+        ics = feed.build(rt, login, reading)
     except Exception as e:
-        log.exception(f"{label} build failed for {login}")
-        last = _last_good(rt, caches(rt), login)
+        ref = child_ref(rt.settings, login)
+        log.exception(f"{feed.label} build failed for {ref}")
+        last = _last_good(rt, feed.last_good(rt), login)
         if last is None or last[1] > rt.cache.max_stale:
             return _unavailable(e)
-        log.warning(f"Serving stale {label.lower()} cache for {login}")
+        log.warning(f"Serving stale {feed.label.lower()} cache for {ref}")
         return _stale(last[0])
 
     if reading.stale:
         return _stale(ics)
-    return Response(
-        ics,
-        content_type=_ICS_TYPE,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    disposition = f'attachment; filename="{filename}"'
+    return _ics_response(ics, {"Content-Disposition": disposition})
 
 
-def _stale(ics: bytes) -> Response:
-    return Response(ics, content_type=_ICS_TYPE, headers={"Warning": STALE_WARNING})
+@bp.route("/feeds/<feed_id>/<any(calendar, events):kind>.ics", endpoint="feed")
+def serve_feed(**args: str) -> ResponseReturnValue:
+    def find(rt: Runtime) -> str | None:
+        children = rt.state.children
+        ids = (c for c in children if feed_id(rt.settings, c) == args["feed_id"])
+        return next(ids, None)
+
+    return _serve_feed(find, args["kind"], f"{args['kind']}.ics")
 
 
-@bp.route("/<login>/calendar.ics")
-def serve_ics(login: str) -> ResponseReturnValue:
+@bp.route("/<login>/calendar.ics", defaults={"kind": "calendar"}, endpoint="calendar")
+@bp.route("/<login>/events.ics", defaults={"kind": "events"}, endpoint="events")
+def serve_alias(login: str, kind: str) -> ResponseReturnValue:
+    """The address from before feed ids; subscriptions already use it."""
+    suffix = "-events" if kind == "events" else ""
     return _serve_feed(
-        login, get_ics, lambda rt: rt.state.caches, f"{login}.ics", "Calendar"
-    )
-
-
-@bp.route("/<login>/events.ics")
-def serve_events_ics(login: str) -> ResponseReturnValue:
-    return _serve_feed(
-        login,
-        get_events_ics,
-        lambda rt: rt.state.event_caches,
-        f"{login}-events.ics",
-        "Events calendar",
+        lambda rt: login if login in rt.state.children else None,
+        kind,
+        f"{login}{suffix}.ics",
     )
 
 
@@ -199,10 +266,9 @@ def health() -> ResponseReturnValue:
     rt = _runtime()
     # Public health check — minimal info only.
     # Detailed diagnostics require a valid token.
-    token = request.args.get("token", "")
-    authenticated = rt.settings.access_token and hmac.compare_digest(
-        token, rt.settings.access_token
-    )
+    token = _given_token()
+    secret = rt.settings.access_token
+    authenticated = bool(secret) and token_matches(token, secret)
 
     if authenticated:
         return jsonify(_diagnostics(rt))

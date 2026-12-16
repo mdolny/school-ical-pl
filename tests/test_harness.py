@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pytest
 import requests
+from conftest import auth
 
 
 def test_real_network_access_is_blocked():
@@ -18,7 +19,7 @@ def test_an_unmocked_librus_call_fails_instead_of_reaching_out(
     client, librus, frozen_time, clock
 ):
     # Nothing is registered: the first portal call must fail, and the route answers 503.
-    assert client.get("/?token=test-access-token").status_code == 503
+    assert client.get(auth("/")).status_code == 503
     assert len(librus.mock.calls) == 1
 
 

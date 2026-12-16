@@ -16,6 +16,7 @@ from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
 from school_ical_pl.calendars import lesson_uids, new_calendar, to_ics
 from school_ical_pl.config import Settings
 from school_ical_pl.errors import FeatureUnavailable, PortalChanged
+from school_ical_pl.links import child_ref
 from school_ical_pl.models import (
     Exam,
     FeedCache,
@@ -38,7 +39,7 @@ log = logging.getLogger(__name__)
 
 
 def _fetch_items(
-    rt: Runtime, login: str, endpoint: str, child_name: str, *, required: bool
+    rt: Runtime, login: str, endpoint: str, *, required: bool
 ) -> list[JsonObject]:
     """The list under `endpoint` in the response.
 
@@ -55,19 +56,20 @@ def _fetch_items(
     except FeatureUnavailable as e:
         if required:
             raise
-        _log_unavailable_once(rt, login, endpoint, child_name, e)
+        _log_unavailable_once(rt, login, endpoint, e)
         return []
-    log.info(f"Fetched {len(items)} {endpoint} for {child_name}")
+    log.info(f"Fetched {len(items)} {endpoint} for {child_ref(rt.settings, login)}")
     return items
 
 
 def _log_unavailable_once(
-    rt: Runtime, login: str, endpoint: str, child_name: str, error: FeatureUnavailable
+    rt: Runtime, login: str, endpoint: str, error: FeatureUnavailable
 ) -> None:
     key = (login, endpoint)
     if key not in rt.state.unavailable_logged:
         rt.state.unavailable_logged.add(key)
-        log.warning(f"{endpoint} is not available for {child_name}: {error}")
+        ref = child_ref(rt.settings, login)
+        log.warning(f"{endpoint} is not available for {ref}: {error}")
 
 
 def _section[M: (Exam, Meeting, FreeDay)](
@@ -87,8 +89,7 @@ def _section[M: (Exam, Meeting, FreeDay)](
     """
 
     def load() -> list[M]:
-        child_name = rt.state.children[login].name
-        items = _fetch_items(rt, login, endpoint, child_name, required=required)
+        items = _fetch_items(rt, login, endpoint, required=required)
         window = _window(rt.settings)
         margin = timedelta(seconds=MAX_STALE_SECONDS, days=1)
         return parse(items, Window(window.start, window.end + margin))
@@ -302,8 +303,8 @@ def _fetch_week(rt: Runtime, login: str, week_str: str) -> list[Lesson]:
 def _week(rt: Runtime, login: str, reading: Reading, week_str: str) -> list[Lesson]:
     def load() -> list[Lesson]:
         lessons = _fetch_week(rt, login, week_str)
-        name = rt.state.children[login].name
-        log.info(f"Fetched {len(lessons)} lessons of week {week_str} for {name}")
+        ref = child_ref(rt.settings, login)
+        log.info(f"Fetched {len(lessons)} lessons of week {week_str} for {ref}")
         return lessons
 
     key = (login, f"Timetables?weekStart={week_str}")

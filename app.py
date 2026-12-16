@@ -2,10 +2,13 @@
 
 from school_ical_pl.config import Settings, configure_logging
 from school_ical_pl.web.app import create_app, warm_up
+from school_ical_pl.web.bind import dev_server_host
 
 configure_logging()
-app = create_app(Settings.from_env())
+settings = Settings.from_env()
+app = create_app(settings)
 
 if __name__ == "__main__":
     warm_up(app)
-    app.run(host="0.0.0.0", port=8080)  # nosec B104 — dev-only; production uses gunicorn
+    # dev only; production uses gunicorn, checked by gunicorn.conf.py
+    app.run(host=dev_server_host(settings.require_auth), port=8080)

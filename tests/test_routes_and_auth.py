@@ -67,20 +67,17 @@ def test_index_lists_every_child_with_feed_urls_that_carry_the_token(
     response = client.get(auth("/"))
 
     assert response.status_code == 200
-    assert response.get_json() == {
-        "calendars": {
-            LOGIN: {
-                "name": "Ala Testowa",
-                "timetable_url": f"/{LOGIN}/calendar.ics?token={TEST_ACCESS_TOKEN}",
-                "events_url": f"/{LOGIN}/events.ics?token={TEST_ACCESS_TOKEN}",
-            },
-            LOGIN_2: {
-                "name": "Bartek Przykładowy",
-                "timetable_url": f"/{LOGIN_2}/calendar.ics?token={TEST_ACCESS_TOKEN}",
-                "events_url": f"/{LOGIN_2}/events.ics?token={TEST_ACCESS_TOKEN}",
-            },
+    calendars = response.get_json()["calendars"]
+    assert list(calendars) == [LOGIN, LOGIN_2]
+    for login, name in ((LOGIN, "Ala Testowa"), (LOGIN_2, "Bartek Przykładowy")):
+        entry = calendars[login]
+        fid = entry["feed_id"]
+        assert entry == {
+            "name": name,
+            "feed_id": fid,
+            "timetable_url": auth(f"/feeds/{fid}/calendar.ics"),
+            "events_url": auth(f"/feeds/{fid}/events.ics"),
         }
-    }
 
 
 @pytest.mark.parametrize("feed", ["calendar.ics", "events.ics"])
@@ -113,10 +110,9 @@ def test_without_a_configured_token_and_with_auth_not_required_every_route_is_op
     response = module.app.test_client().get("/")
 
     assert response.status_code == 200
-    assert (
-        response.get_json()["calendars"][LOGIN]["timetable_url"]
-        == f"/{LOGIN}/calendar.ics"
-    )  # no token suffix
+    entry = response.get_json()["calendars"][LOGIN]
+    assert entry["timetable_url"] == f"/feeds/{entry['feed_id']}/calendar.ics"
+    assert module.app.test_client().get(entry["timetable_url"]).status_code == 200
 
 
 @pytest.mark.parametrize("required", ["true", "1", "yes", "TRUE"])
@@ -142,7 +138,9 @@ def test_startup_needs_the_librus_credentials(monkeypatch):
 
     monkeypatch.delenv("LIBRUS_EMAIL", raising=False)
     with pytest.raises(KeyError):
-        load_app_copy(monkeypatch, FakeClock(), ACCESS_TOKEN="t", LIBRUS_PASS="x")
+        load_app_copy(
+            monkeypatch, FakeClock(), ACCESS_TOKEN=TEST_ACCESS_TOKEN, LIBRUS_PASS="x"
+        )
 
 
 # --- Portal login ---------------------------------------------------------------------------------
