@@ -17,7 +17,35 @@ Workflow: `.github/workflows/release.yml`.
   provenance. Trivy then scans that pushed digest for amd64 and arm64 and fails the job on fixable
   HIGH/CRITICAL findings. Only after both scans pass are the tags put on that same digest, so the bytes
   users pull are the bytes that were scanned. Only that job gets `packages: write`, through the
-  built-in `GITHUB_TOKEN`. A failed scan leaves an untagged digest in GHCR; nobody pulls it by tag.
+  built-in `GITHUB_TOKEN`.
+- **If a release run fails:**
+  - **Before the push** (verify, tag check, build): fix the cause, then re-run the failed jobs from
+    the Actions page. If a code change is needed, release the next patch `vX.Y.(Z+1)` instead; do not
+    move the tag.
+  - **Scan failed** (fixable HIGH/CRITICAL on the pushed digest): re-run later if Debian has just
+    published the fix (the rebuild picks it up), otherwise bump the base image or dependency and
+    release the next patch. The scanned digest stays in GHCR as an untagged version, and once the
+    package is public anyone can pull it by digest, so the owner deletes it: package page → all
+    versions → the untagged version whose name is the digest from the failed run's Trivy step →
+    Delete, plus its untagged platform and attestation versions pushed at the same minute. Never
+    delete untagged versions in bulk: every good release's per-platform images also show as untagged.
+    By command (needs a token with `delete:packages`):
+
+    ```bash
+    gh api /user/packages/container/school-ical-pl/versions \
+      --jq '.[] | select(.metadata.container.tags | length == 0) | [.id, .name, .created_at] | @tsv'
+    gh api -X DELETE /user/packages/container/school-ical-pl/versions/<id>
+    ```
+
+  - **A wrong or mistyped high tag** (for example `v10.0.0` instead of `v1.0.0`): as long as it
+    exists, even if its own run failed, it is the highest `v*`, so no real release gets `latest`.
+    The owner deletes that git tag (the `v*` ruleset blocks deletion, so use the owner's bypass) and
+    any image it published, then re-runs or re-releases the real version:
+
+    ```bash
+    git push origin :refs/tags/v10.0.0 && git tag -d v10.0.0
+    ```
+
 - **Tags pushed:** always `X.Y.Z`. The moving tags go only to the highest stable release in their line:
   `X.Y` if it is the highest `vX.Y.*`, `X` if it is the highest `vX.*` (never a bare `0` for 0.x), and
   `latest` if it is the highest `v*` overall. So with `v1.4.2` and `v2.0.0` out, a backport `v1.4.3`
@@ -119,3 +147,10 @@ docker rm -f sip-check
   pip-audit into `requirements-dev.lock` (with hashes) and pin Trivy by checksum.
 - **Signed attestations:** SBOM and provenance are attached but unsigned; add
   `actions/attest-build-provenance` (needs `id-token: write` and `attestations: write` in `publish`).
+- **Split `publish` by permission:** `build` (`packages: write`, push by digest) → `scan`
+  (`packages: read`, Trivy on the digest) → `tag` (`packages: write`, `imagetools create`), so the
+  scanner never runs with a write token.
+- **Clean up on failure:** when the scan fails, delete the untagged versions that run pushed
+  (`actions/delete-package-versions`, limited to that run's digests), instead of the manual step above.
+- **Smoke test the pushed digest:** start `${IMAGE}@<digest>` offline on both platforms and require
+  `/health` 200 before tagging, as `verify` does for its local build.
