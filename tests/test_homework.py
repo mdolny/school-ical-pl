@@ -91,9 +91,10 @@ def test_missing_or_odd_fields_do_not_break_the_feed(item, summary, client, libr
 def test_an_assignment_without_a_usable_due_date_is_left_out(due, client, librus):
     _signed_in(librus)
     librus.add_lookups()
-    librus.add_api(ENDPOINT, json={ENDPOINT: [{"Id": 1, "DueDate": due}]})
+    good = {"Id": 2, "DueDate": "2026-03-09", "Topic": "T"}
+    librus.add_api(ENDPOINT, json={ENDPOINT: [{"Id": 1, "DueDate": due}, good]})
 
-    assert _events(_get(client)) == []
+    assert _summaries(_get(client)) == ["[Zadanie] T"]
 
 
 def test_no_assignments_is_an_empty_calendar_without_a_notice(client, librus):
@@ -320,3 +321,70 @@ def test_a_new_subject_is_looked_up_again_and_never_hides_homework(client, libru
         "[Zadanie] Plakat o lesie",
     }
     assert librus.calls_to("Subjects") == 2
+
+
+# --- What the unseen API might send (review fixes) ------------------------------------------------
+
+
+def _answer(librus, *items):
+    _signed_in(librus)
+    librus.add_api(ENDPOINT, json={ENDPOINT: list(items)})
+    librus.add_lookups()
+
+
+@pytest.mark.parametrize("due", ["2026-03-09", "2026-03-09 10:00:00"])
+def test_a_due_date_may_carry_a_time(due, client, librus):
+    _answer(librus, {"Id": 1, "DueDate": due, "Topic": "T"})
+
+    (event,) = _events(_get(client))
+
+    assert event["DTSTART"].dt == date(2026, 3, 9)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"Id": 1, "Date": "2026-03-09", "Topic": "secret topic"},
+        {"Id": 1, "DueDate": "09.03.2026", "Topic": "secret topic"},
+        {"Id": 1, "DueDate": None, "Topic": "secret topic"},
+    ],
+)
+def test_a_list_without_one_usable_due_date_is_a_503(item, client, librus, caplog):
+    _answer(librus, item)
+
+    assert _get(client).status_code == 503
+    assert "PORTAL_CHANGED" in caplog.text
+    assert "1 of 1 item(s)" in caplog.text
+    assert "secret topic" not in caplog.text
+
+
+def test_an_unusable_list_leaves_the_last_good_feed(client, librus, clock):
+    _answer(librus, {"Id": 1, "DueDate": "2026-03-09", "Topic": "T"})
+    good = _get(client).data
+    librus.mock.remove("GET", f"{API}/{ENDPOINT}")
+    librus.add_api(ENDPOINT, json={ENDPOINT: [{"Id": 1, "Due": "2026-03-09"}]})
+    clock.advance(3600)
+
+    response = _get(client)
+
+    assert (response.status_code, response.data) == (200, good)
+    assert "Warning" in response.headers
+
+
+def test_skipped_items_are_counted_in_the_log(client, librus, caplog):
+    _answer(
+        librus,
+        {"Id": 1, "DueDate": "2026-03-09", "Topic": "T"},
+        {"Id": 2, "Topic": "secret topic"},
+    )
+
+    assert _summaries(_get(client)) == ["[Zadanie] T"]
+    assert "1 of 2 item(s)" in caplog.text
+    assert "secret topic" not in caplog.text
+
+
+def test_items_outside_the_window_are_no_fault(client, librus, caplog):
+    _answer(librus, {"Id": 1, "DueDate": "2025-09-01", "Topic": "old"})
+
+    assert _events(_get(client)) == []
+    assert "PORTAL_CHANGED" not in caplog.text

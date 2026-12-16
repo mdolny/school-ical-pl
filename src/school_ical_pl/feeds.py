@@ -42,6 +42,7 @@ from school_ical_pl.models import (
     Window,
 )
 from school_ical_pl.parse import (
+    due_day,
     parse_exams,
     parse_free_days,
     parse_homework,
@@ -379,6 +380,20 @@ def get_events_ics(
 HOMEWORK_ENDPOINT = "HomeWorkAssignments"
 
 
+def _check_due_dates(items: list[JsonObject], ref: str) -> None:
+    """Count the assignments that cannot be placed, without their content.
+
+    A list with none that can is a changed response, not a child without homework.
+    """
+    unusable = sum(1 for item in items if due_day(item) is None)
+    if not unusable:
+        return
+    found = f"{unusable} of {len(items)} item(s) for {ref} have no usable due date"
+    if unusable == len(items):
+        raise PortalChanged(f"API {HOMEWORK_ENDPOINT}: {found}")
+    log.warning(f"PORTAL_CHANGED {HOMEWORK_ENDPOINT}: {found} and were skipped")
+
+
 def _homework(rt: Runtime, login: str, reading: Reading) -> list[Homework] | None:
     """The assignments, cached; None when the account has no such feature (403/404).
 
@@ -396,6 +411,7 @@ def _homework(rt: Runtime, login: str, reading: Reading) -> list[Homework] | Non
         items: list[JsonObject] = data[HOMEWORK_ENDPOINT]
         ref = child_ref(rt.settings, login)
         log.info(f"Fetched {len(items)} {HOMEWORK_ENDPOINT} for {ref}")
+        _check_due_dates(items, ref)
         window = _window(rt.settings)
         margin = timedelta(seconds=MAX_STALE_SECONDS, days=1)
         return parse_homework(items, Window(window.start, window.end + margin))

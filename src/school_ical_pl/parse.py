@@ -20,6 +20,8 @@ from school_ical_pl.models import (
 )
 
 DATE_FORMAT = "%Y-%m-%d"
+# The homework endpoint has not been seen live, so a time after the date is accepted too.
+DUE_FORMATS = (DATE_FORMAT, f"{DATE_FORMAT} %H:%M:%S")
 
 
 def parse_day(value: Any) -> date | None:
@@ -28,6 +30,19 @@ def parse_day(value: Any) -> date | None:
         return datetime.strptime(value, DATE_FORMAT).date()
     except ValueError:
         return None
+
+
+def due_day(item: JsonObject) -> date | None:
+    """An assignment's `DueDate`, or None when it has no usable one."""
+    value = item.get("DueDate")
+    if not isinstance(value, str):
+        return None
+    for date_format in DUE_FORMATS:
+        try:
+            return datetime.strptime(value, date_format).date()
+        except ValueError:
+            continue
+    return None
 
 
 def parse_exams(items: Iterable[JsonObject], window: Window) -> list[Exam]:
@@ -60,8 +75,7 @@ def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework
     """
     assignments: list[Homework] = []
     for item in items:
-        raw_date = item.get("DueDate")
-        due = parse_day(raw_date) if isinstance(raw_date, str) else None
+        due = due_day(item)
         if due is None or not window.contains(due):
             continue
         assignments.append(

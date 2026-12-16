@@ -172,7 +172,9 @@ and teacher. The window is the same as for the events feed.
 
 If Librus refuses the list for your account (HTTP 403 or 404, for example a paid add-on), the feed
 holds a single notice dated today (*Zadania domowe są niedostępne*) and the other feeds keep
-working. Any other failure serves the last good copy or 503.
+working. Any other failure serves the last good copy or 503, and so does a list in which no entry has a
+due date the app can read (`DueDate`, with or without a time). Skipped entries are counted in the log
+as `PORTAL_CHANGED`.
 
 **Not verified against a live account:** the endpoint (`HomeWorkAssignments`) and its fields come
 from community clients. The list may name no subject; the titles then have the topic only, and the
