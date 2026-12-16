@@ -155,6 +155,9 @@ The events calendar includes the following, each prefixed with a tag:
 
 - **Auth required by default** — the service will not start without an `ACCESS_TOKEN`
   of 32 characters or more unless `REQUIRE_AUTH=false` is set (local dev, loopback only).
+  The loopback rule does not help when a reverse proxy on the same host (or
+  `flask run --host`) forwards requests: with `REQUIRE_AUTH=false` behind a proxy, every
+  feed is open to anyone who can reach the proxy.
 - **Nothing private in the logs** — tokens, query strings and Librus logins are not
   logged at INFO and above; children's names appear only at DEBUG.
 - **Constant-time token comparison** — prevents timing attacks on the auth token.
