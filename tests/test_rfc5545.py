@@ -81,25 +81,43 @@ def test_a_feed_is_valid_in_any_configured_timezone(
         assert data.index(b"BEGIN:VTIMEZONE") < data.index(b"BEGIN:VEVENT")
 
 
+def _fetch_later(client, clock, feed, minutes, elapsed):
+    """Fetch `minutes` after FROZEN_NOW; `elapsed` is what the monotonic clock moves on."""
+    clock.advance(elapsed)
+    with time_machine.travel(FROZEN_NOW + timedelta(minutes=minutes), tick=False):
+        return _fetch(client, feed).data
+
+
+def _stamps(data):
+    return {e["DTSTAMP"].dt for e in _events(data)}
+
+
 @pytest.mark.parametrize("feed", FEEDS)
-def test_dtstamp_is_when_the_data_was_fetched_so_an_unchanged_feed_is_identical(
+def test_a_feed_is_byte_identical_as_long_as_the_data_is_the_same(
     client, librus, clock, feed
 ):
     librus.add_all()
-    with time_machine.travel(FROZEN_NOW, tick=False):
-        first = _fetch(client, feed).data
-    with time_machine.travel(FROZEN_NOW + timedelta(minutes=10), tick=False):
-        clock.advance(600)
-        cached = _fetch(client, feed).data
-    with time_machine.travel(FROZEN_NOW + timedelta(minutes=31), tick=False):
-        clock.advance(1260)
-        refetched = _fetch(client, feed).data
+    first = _fetch_later(client, clock, feed, 0, 0)
+    cached = _fetch_later(client, clock, feed, 10, 600)
+    calls = len(librus.mock.calls)
+    refetched = _fetch_later(client, clock, feed, 31, 1260)
 
-    assert cached == first
-    assert {e["DTSTAMP"].dt for e in _events(first)} == {FROZEN_NOW.astimezone(UTC)}
-    assert {e["DTSTAMP"].dt for e in _events(refetched)} == {
-        datetime(2026, 3, 4, 9, 31, tzinfo=UTC)
-    }
+    assert len(librus.mock.calls) > calls  # upstream really was asked again
+    assert cached == refetched == first
+    assert _stamps(first) == {FROZEN_NOW.astimezone(UTC)}
+
+
+def test_dtstamp_moves_on_when_the_data_changes(client, librus, clock):
+    librus.add_all()
+    first = _fetch_later(client, clock, "events", 0, 0)
+    changed = fixture_json("api/homeworks.json")
+    changed["HomeWorks"][0]["Content"] = "Zmieniony temat"
+    librus.mock.replace("GET", f"{API}/HomeWorks", json=changed)
+
+    refetched = _fetch_later(client, clock, "events", 31, 1860)
+
+    assert refetched != first
+    assert _stamps(refetched) == {datetime(2026, 3, 4, 9, 31, tzinfo=UTC)}
 
 
 @pytest.mark.parametrize("feed", FEEDS)

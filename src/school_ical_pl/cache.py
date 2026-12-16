@@ -42,13 +42,13 @@ class Hit[T]:
     value: T
     age: float
     stale: bool
-    fetched: datetime  # wall-clock time (UTC) the value was loaded
+    fetched: datetime  # wall-clock time (UTC) this value was first loaded
 
 
 @dataclass
 class _Slot:
     lock: threading.Lock = field(default_factory=threading.Lock)
-    # (value, clock reading when stored, wall-clock time when stored)
+    # (value, clock reading of the last load, wall-clock time the value was first loaded)
     entry: tuple[Any, float, datetime] | None = None
     retry_at: float = 0.0
     failures: int = 0
@@ -131,7 +131,11 @@ class Cache:
             slot.error = e
             slot.retry_at = self._clock() + _cooldown(e)
             raise
-        fetched = datetime.now(UTC)
+        # A reload with the same value keeps its time: the feed's DTSTAMP, and so its bytes,
+        # change only when the data does.
+        previous = slot.entry
+        unchanged = previous is not None and previous[0] == value
+        fetched = previous[2] if previous and unchanged else datetime.now(UTC)
         slot.entry = (value, self._clock(), fetched)
         slot.error, slot.retry_at = None, 0.0
         return Hit(value, 0.0, False, fetched)
@@ -207,7 +211,8 @@ class Reading:
     def __init__(self, cache: Cache, *, background: bool = False) -> None:
         self.oldest = 0.0
         self.stale = False
-        self.newest = datetime.fromtimestamp(0, UTC)  # latest load among what was read
+        # Latest change among what was read; it goes into every DTSTAMP.
+        self.newest = datetime.fromtimestamp(0, UTC)
         self._cache = cache
         self._background = background
         self._down: UpstreamError | None = None

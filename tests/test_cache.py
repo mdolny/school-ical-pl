@@ -2,8 +2,10 @@
 
 import threading
 import traceback
+from datetime import UTC, datetime, timedelta
 
 import pytest
+import time_machine
 from conftest import FakeClock
 
 from school_ical_pl.cache import REQUEST_BUDGET_SECONDS, Cache, Reading
@@ -422,3 +424,22 @@ def test_a_background_refresh_that_is_out_of_time_is_a_warning_without_a_traceba
 
     (record,) = caplog.records
     assert (record.levelname, record.exc_info) == ("WARNING", None)
+
+
+def test_a_reload_that_brings_the_same_value_keeps_the_time_it_was_first_seen(
+    cache, clock
+):
+    answers = iter([["a"], ["a"], ["b"]])
+    seen = []
+    for minutes in (0, 31, 62):
+        moment = datetime(2026, 3, 4, 9, tzinfo=UTC) + timedelta(minutes=minutes)
+        with time_machine.travel(moment, tick=False):
+            seen.append(cache.get("k", 1800, lambda: next(answers)))
+        clock.advance(1860)
+
+    assert [(hit.value, hit.fetched.minute, hit.stale) for hit in seen] == [
+        (["a"], 0, False),
+        (["a"], 0, False),
+        (["b"], 2, False),
+    ]
+    assert seen[2].fetched.hour == 10
