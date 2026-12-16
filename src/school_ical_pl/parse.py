@@ -5,6 +5,8 @@ defaults, the same items skipped (no date, unparsable date, outside the window),
 A malformed item that used to raise still raises here; handling that is a later task.
 """
 
+import hashlib
+from collections import Counter
 from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
@@ -69,21 +71,36 @@ def parse_exams(items: Iterable[JsonObject], window: Window) -> list[Exam]:
     return exams
 
 
+def _content_id(due: date, topic: str, text: str) -> str:
+    """An id for an assignment that has none: the same for as long as it reads the same."""
+    content = f"{due.isoformat()}\0{topic}\0{text}"
+    return "h" + hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:16]
+
+
 def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework]:
     """The assignments due inside the window. The endpoint has not been seen live, so every field
     but the due date may be missing or null.
     """
     assignments: list[Homework] = []
+    repeats: Counter[str] = Counter()
     for item in items:
         due = due_day(item)
         if due is None or not window.contains(due):
             continue
+        topic = str(item.get("Topic") or "").strip()
+        text = str(item.get("Text") or "").strip()
+        item_id = item.get("Id")
+        if item_id is None:
+            item_id = _content_id(due, topic, text)
+            repeats[item_id] += 1
+            if repeats[item_id] > 1:  # nothing else tells the two apart
+                item_id = f"{item_id}-{repeats[item_id]}"
         assignments.append(
             Homework(
-                id=item.get("Id", 0),
+                id=item_id,
                 due=due,
-                topic=str(item.get("Topic") or "").strip(),
-                text=str(item.get("Text") or "").strip(),
+                topic=topic,
+                text=text,
                 subject_id=(item.get("Subject") or {}).get("Id"),
                 teacher_id=(item.get("Teacher") or {}).get("Id"),
             )

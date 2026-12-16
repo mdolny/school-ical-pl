@@ -35,7 +35,7 @@ def _v2(settings: Settings, login: str, kind: str, upstream_id: str) -> str:
     return f"{digest}@{settings.uid_domain}"
 
 
-def event_uid(settings: Settings, login: str, kind: str, item_id: int) -> str:
+def event_uid(settings: Settings, login: str, kind: str, item_id: int | str) -> str:
     """The UID of an exam, meeting, free day, assignment or homework notice (`kind`)."""
     if settings.uid_scheme == V1:
         return f"librus-{V1_PREFIXES[kind]}-{login}-{item_id}@{settings.uid_domain}"

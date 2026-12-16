@@ -388,3 +388,19 @@ def test_items_outside_the_window_are_no_fault(client, librus, caplog):
 
     assert _events(_get(client)) == []
     assert "PORTAL_CHANGED" not in caplog.text
+
+
+def test_items_without_an_id_get_their_own_stable_uids(client, librus):
+    items = [
+        {"DueDate": "2026-03-09", "Topic": "A"},
+        {"DueDate": "2026-03-09", "Topic": "B"},
+        {"DueDate": "2026-03-09", "Topic": "B"},  # nothing tells these two apart
+    ]
+    _answer(librus, *items)
+
+    uids = [str(e["UID"]) for e in _events(_get(client))]
+
+    assert len(set(uids)) == 3
+    assert not any(uid.startswith(f"librus-homework-{LOGIN}-0@") for uid in uids)
+    fresh = create_app(TEST_SETTINGS).test_client()
+    assert [str(e["UID"]) for e in _events(_get(fresh))] == uids

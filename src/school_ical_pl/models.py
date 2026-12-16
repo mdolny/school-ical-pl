@@ -53,7 +53,7 @@ class Exam:
 class Homework:
     """An assignment (HomeWorkAssignments) whose due date is inside the window."""
 
-    id: int
+    id: int | str  # str: made from the content, for an item without one
     due: date
     topic: str
     text: str
