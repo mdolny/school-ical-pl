@@ -1,7 +1,7 @@
 """The homework feed (T10, AC5.1 and AC5.2): assignments on their due date."""
 
 import dataclasses
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 import time_machine
@@ -222,7 +222,8 @@ def test_a_reminder_rings_before_the_due_date(client, librus):
     events = _events(_get(client, "reminder=1d@18:00"))
 
     triggers = [alarm["TRIGGER"].dt for e in events for alarm in e.subcomponents]
-    assert triggers == [timedelta(hours=-6)] * 3
+    # 18:00 in Warsaw the day before each due date: the 9th, 11th and 6th.
+    assert triggers == [datetime(2026, 3, day, 17, tzinfo=UTC) for day in (8, 10, 5)]
 
 
 @pytest.mark.parametrize("query", ["types=exam", "cancelled=show", "subjects="])

@@ -42,6 +42,17 @@ def test_events_feed_matches_golden(client, librus, frozen_time, clock):
     assert_golden("events.ics", response.data)
 
 
+def test_the_events_feed_with_a_reminder_matches_golden(
+    client, librus, frozen_time, clock
+):
+    librus.add_all()
+
+    response = client.get(auth(f"/{LOGIN}/events.ics") + "&reminder=1d@18:00")
+
+    assert response.status_code == 200
+    assert_golden("events_reminder.ics", response.data)
+
+
 def test_homework_feed_matches_golden(client, librus, frozen_time, clock):
     librus.add_all()
 

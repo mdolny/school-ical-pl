@@ -1,7 +1,7 @@
 """Feed filters and reminders (T9, AC4.1 and AC4.2): query parameters on a feed's URL."""
 
 import dataclasses
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -349,24 +349,29 @@ def test_a_reminder_rings_the_day_before_at_the_given_time(client, librus):
 
     timed, all_day, _unknown_category = _events(response.data)
     assert [a["TRIGGER"].dt for a in _alarms(timed)] == [
-        -timedelta(hours=15, minutes=15)  # the day before 09:15
+        datetime(2026, 3, 9, 17, 0, tzinfo=UTC)  # 18:00 in Warsaw, the day before
     ]
-    assert [a["TRIGGER"].dt for a in _alarms(all_day)] == [-timedelta(hours=6)]
+    assert [a["TRIGGER"].dt for a in _alarms(all_day)] == [
+        datetime(2026, 3, 11, 17, 0, tzinfo=UTC)
+    ]
+    assert b"TRIGGER;VALUE=DATE-TIME:20260309T170000Z\r\n" in response.data
     assert _alarms(timed)[0]["ACTION"] == "DISPLAY"
     assert _alarms(timed)[0]["DESCRIPTION"] == timed["SUMMARY"]
 
 
 @pytest.mark.parametrize(
-    "start,days,at,trigger",
+    "start,days,at,ring",
     [
-        # Clocks go forward at 02:00 on 2026-03-29: the wall clock says 15 h, 14 h pass.
-        (datetime(2026, 3, 29, 9, 0, tzinfo=WARSAW), 1, time(18), -timedelta(hours=14)),
-        (date(2026, 3, 29), 1, time(18), -timedelta(hours=6)),
-        (date(2026, 3, 10), 0, time(7), timedelta(hours=7)),
+        # Clocks go forward at 02:00 on 2026-03-29, from UTC+1 to UTC+2.
+        (datetime(2026, 3, 29, 9, 0, tzinfo=WARSAW), 1, time(18), (3, 28, 17)),
+        (date(2026, 3, 29), 1, time(18), (3, 28, 17)),
+        (date(2026, 3, 31), 3, time(18), (3, 28, 17)),  # days that span the change
+        (date(2026, 3, 30), 0, time(7), (3, 30, 5)),
+        (date(2026, 10, 26), 2, time(18), (10, 24, 16)),  # back to UTC+1 on 10-25
     ],
 )
-def test_the_trigger_is_the_real_time_between_reminder_and_start(
-    start, days, at, trigger
+def test_the_reminder_rings_at_the_local_time_whatever_the_clocks_did(
+    start, days, at, ring
 ):
     event = Event()
     event.add("summary", "x")
@@ -374,7 +379,9 @@ def test_the_trigger_is_the_real_time_between_reminder_and_start(
 
     reminded = add_reminder(event, days, at, WARSAW)
 
-    assert [a["TRIGGER"].dt for a in _alarms(reminded)] == [trigger]
+    assert [a["TRIGGER"].dt for a in _alarms(reminded)] == [
+        datetime(2026, *ring, tzinfo=UTC)
+    ]
 
 
 # --- Caching, ETag and links ----------------------------------------------------------------------

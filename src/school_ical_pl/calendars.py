@@ -39,17 +39,16 @@ def to_ics(cal: Calendar, stamp: datetime) -> bytes:
 def add_reminder(event: Event, days_before: int, at: time, tz: ZoneInfo) -> Event:
     """A copy of `event` that rings `days_before` days before its date, at `at` local time.
 
-    The trigger is relative to the start (midnight for an all-day event), in real time, so it
-    holds across a clock change.
+    The trigger is that instant in UTC. A duration from the start would be off by an hour when a
+    calendar app counts its days across a clock change.
     """
     start = event["dtstart"].dt
-    if not isinstance(start, datetime):
-        start = datetime.combine(start, time(), tz)
-    ring = datetime.combine(start.date() - timedelta(days=days_before), at, tz)
+    day = start.date() if isinstance(start, datetime) else start
+    ring = datetime.combine(day - timedelta(days=days_before), at, tz)
     alarm = Alarm()
     alarm.add("action", "DISPLAY")
     alarm.add("description", event["summary"])
-    alarm.add("trigger", ring.astimezone(UTC) - start.astimezone(UTC))
+    alarm.add("trigger", ring.astimezone(UTC), parameters={"VALUE": "DATE-TIME"})
     reminded: Event = event.copy()
     reminded.subcomponents = [*event.subcomponents, alarm]
     return reminded
