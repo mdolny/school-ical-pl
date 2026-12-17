@@ -57,9 +57,17 @@ Workflow: `.github/workflows/release.yml`.
 
 Steps (on an up-to-date `main`, after CI is green):
 
-1. Bump the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml`
-   (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`) and the version in the README "Install from GHCR" section;
-   merge that through a PR.
+1. On a `feat/release-X.Y.Z` branch, through a PR:
+   - `version` in `pyproject.toml` and `__version__` in `src/school_ical_pl/__init__.py` (a test
+     checks they match; it goes into the calendar `PRODID`);
+   - the `PRODID` line in the `tests/golden/*.ics` files, and nothing else in them:
+     `sed -i.bak 's#school-ical-pl//OLD//#school-ical-pl//X.Y.Z//#' tests/golden/*.ics && rm tests/golden/*.bak`,
+     then `git diff --numstat tests/golden` shows `1 1` per file;
+   - `CHANGELOG.md`: rename `Unreleased` to `X.Y.Z - YYYY-MM-DD` and add an empty `Unreleased`;
+   - the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml` (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`)
+     and the version in the README "Install from GHCR" section (already 1.0.0 for the first release).
+
+   Merge it, then tag the merged commit on `main`.
 2. Tag and push:
 
    ```bash
