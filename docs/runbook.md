@@ -65,9 +65,10 @@ Steps (on an up-to-date `main`, after CI is green):
      then `git diff --numstat tests/golden` shows `1 1` per file;
    - `CHANGELOG.md`: rename `Unreleased` to `X.Y.Z - YYYY-MM-DD` and add an empty `Unreleased`;
    - the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml` (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`)
-     and in the README: the `v1.0.0` in the two `curl` URLs of the quick start (`docker-compose.yml`
-     and `.env.sample`), the `SCHOOL_ICAL_PL_VERSION=` example and the image tags; find them with
-     `grep -n '1\.0\.0' README.md` (already 1.0.0 for the first release).
+     and in the README: the `vX.Y.Z` in the two `curl` URLs of the quick start (`docker-compose.yml`
+     and `.env.sample`), the default version in "Image versions", the `SCHOOL_ICAL_PL_VERSION=`
+     example and the image tag; find them with `grep -rn '<old version>' --exclude-dir=.git .`,
+     which should then show only `CHANGELOG.md` and examples in this runbook.
 
    Merge it (squash), then tag the merged commit on `main`, not the branch commit: the squash makes
    a new commit, and `publish` refuses a tag whose commit is not on `main`.
@@ -76,8 +77,9 @@ Steps (on an up-to-date `main`, after CI is green):
    ```bash
    git switch main && git pull --ff-only
    git log --oneline -1    # the squashed "release: X.Y.Z" commit
-   git tag -a v1.0.0 -m "v1.0.0"
-   git push origin v1.0.0
+   V=1.1.0   # the version being released
+   git tag -a "v$V" -m "v$V"
+   git push origin "v$V"
    ```
 
 After the first release, once: the GHCR package starts **private**. Make it public in
@@ -86,17 +88,18 @@ Package settings → Change visibility, and check that the package page links to
 ## Check that it works
 
 ```bash
+V=1.1.0   # the version just released
 # 1. Both architectures are in the index:
-docker buildx imagetools inspect ghcr.io/mdolny/school-ical-pl:1.0.0
+docker buildx imagetools inspect "ghcr.io/mdolny/school-ical-pl:$V"
 # 2. SBOM and provenance are attached:
-docker buildx imagetools inspect ghcr.io/mdolny/school-ical-pl:1.0.0 --format '{{ json .SBOM }}' | head -c 300; echo
-docker buildx imagetools inspect ghcr.io/mdolny/school-ical-pl:1.0.0 --format '{{ json .Provenance }}' | head -c 300; echo
+docker buildx imagetools inspect "ghcr.io/mdolny/school-ical-pl:$V" --format '{{ json .SBOM }}' | head -c 300; echo
+docker buildx imagetools inspect "ghcr.io/mdolny/school-ical-pl:$V" --format '{{ json .Provenance }}' | head -c 300; echo
 # 3. Anonymous pull works (log out of ghcr.io first) and the image starts offline:
 docker logout ghcr.io
 docker run -d --name sip-check --network none \
   -e LIBRUS_EMAIL=check@example.invalid -e LIBRUS_PASS=x \
   -e ACCESS_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" \
-  ghcr.io/mdolny/school-ical-pl:1.0.0
+  "ghcr.io/mdolny/school-ical-pl:$V"
 sleep 5
 docker exec sip-check python -c "import urllib.request as u; print(u.urlopen('http://localhost:8080/health').status)"   # 200
 docker rm -f sip-check
@@ -104,8 +107,8 @@ docker rm -f sip-check
 
 ## Roll back
 
-- **Users on compose:** set the previous version in `.env` (`SCHOOL_ICAL_PL_VERSION=0.9.0`), then
-  `docker compose pull && docker compose up -d`.
+- **Users on compose:** set the previous version in `.env` (for example
+  `SCHOOL_ICAL_PL_VERSION=1.0.0`), then `docker compose pull && docker compose up -d`.
 - **A bad release:** do not move or delete the tag, since users may have pulled it. Fix forward
   with `vX.Y.(Z+1)`. Example: 1.0.1 is bad and 1.0.0 was good. To point `latest`, `1` and `1.0` back
   at 1.0.0 before the fix is out:
