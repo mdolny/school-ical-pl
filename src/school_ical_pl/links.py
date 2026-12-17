@@ -15,6 +15,7 @@ import base64
 import hashlib
 import hmac
 import re
+from urllib.parse import urlencode
 
 from school_ical_pl.config import PER_FEED, Settings
 
@@ -38,6 +39,13 @@ def feed_token(settings: Settings, fid: str, kind: str) -> str:
     revision = settings.token_revisions.get(f"{fid}/{kind}", 0)
     digest = _digest(settings, f"link-token|{fid}|{kind}|{revision}")
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
+
+
+def feed_path(settings: Settings, fid: str, kind: str) -> str:
+    """A feed's address below the app's root, with the token that opens it."""
+    token = feed_token(settings, fid, kind)
+    query = f"?{urlencode({'token': token})}" if token else ""
+    return f"/feeds/{fid}/{kind}.ics{query}"
 
 
 def token_matches(given: str, expected: str) -> bool:

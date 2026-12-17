@@ -28,6 +28,10 @@ MIN_TOKEN_LENGTH = 32  # ACCESS_TOKEN: the secret behind every link (security M1
 SHARED, PER_FEED = "shared", "per-feed"  # FEED_TOKENS_MODE
 V1, V2 = "v1", "v2"  # UID_SCHEME
 _REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events|homework))=([1-9][0-9]{0,8})")
+# PUBLIC_URL: scheme, host, optional port and path. No user, query or fragment.
+_PUBLIC_URL = re.compile(
+    r"https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?"
+)
 
 # --- Librus portal constants (from szkolny-eu reverse engineering) ---
 PORTAL_AUTHORIZE = "https://portal.librus.pl/konto-librus/redirect/dru"
@@ -80,6 +84,7 @@ class Settings:
     # "<feed_id>/<kind>" -> how often that feed's link has been revoked
     token_revisions: Mapping[str, int] = field(default_factory=dict)
     feed_lang: str = PL  # the labels of a feed asked for without `lang=`
+    public_url: str = ""  # where feed links point; "": where the page was opened
 
     def __post_init__(self) -> None:
         if self.cache_ttl < MIN_CACHE_TTL_SECONDS:
@@ -106,6 +111,8 @@ class Settings:
             return f"FEED_TOKENS_MODE must be {SHARED} or {PER_FEED}"
         if self.feed_lang not in LANGUAGES:
             return f"FEED_LANG must be {' or '.join(LANGUAGES)}"
+        if self.public_url and not _PUBLIC_URL.fullmatch(self.public_url):
+            return "PUBLIC_URL must be http(s)://host[:port][/path] and nothing else"
         if self.token_revisions and not self.access_token:
             return "FEED_TOKEN_REVISIONS needs ACCESS_TOKEN"
         if self.token_revisions and self.feed_tokens_mode != PER_FEED:
@@ -136,6 +143,7 @@ class Settings:
             feed_tokens_mode=env.get("FEED_TOKENS_MODE", PER_FEED),
             token_revisions=revisions,
             feed_lang=env.get("FEED_LANG", PL),
+            public_url=env.get("PUBLIC_URL", "").strip().rstrip("/"),
         )
         problem = settings.problem()
         if problem:

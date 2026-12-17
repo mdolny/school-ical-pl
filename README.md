@@ -62,6 +62,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `WEEKS_AHEAD` | `4` | Number of weeks to fetch ahead |
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret, at least 32 characters. Opens `/` and the `/health` details, and in `shared` mode every feed. Feed ids and per-feed tokens are derived from it, so changing it changes every feed URL. |
+| `PUBLIC_URL` | *(empty)* | The address of the feed links on [`/subscribe`](#subscribe-page): `http(s)://host[:port][/path]`. Set it behind an HTTPS reverse proxy. Empty: the scheme and host the page was opened on. |
 | `FEED_TOKENS_MODE` | `per-feed` | `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. `shared`: every feed URL carries `ACCESS_TOKEN`. |
 | `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events\|homework>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
@@ -79,6 +80,7 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `GET /feeds/<feed_id>/homework.ics?token=<TOKEN>` | the feed's | Homework calendar (assignments on their due date) |
 | `GET /<login>/calendar.ics?token=<TOKEN>` | the feed's | Older address of the timetable, kept for existing subscriptions |
 | `GET /<login>/events.ics?token=<TOKEN>` | the feed's | Older address of the events calendar |
+| `GET /subscribe` | `ACCESS_TOKEN`, not in the URL | [Subscribe page](#subscribe-page) with links and QR codes |
 | `GET /health` | none | Basic health check (returns `{"status":"ok"}`). Pass `?token=<ACCESS_TOKEN>` for login and breaker state and the age of each feed's data. |
 
 "The feed's" token is `ACCESS_TOKEN` in `shared` mode and that one feed's token in `per-feed` mode.
@@ -87,6 +89,15 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 Feeds carry an `ETag` and `Cache-Control: private, max-age=900`; a request with a matching
 `If-None-Match` gets 304. While the service keeps running, the bytes change only when the data
 does (the homework feed's "not available" notice also moves to the current day).
+
+## Subscribe page
+
+Open `/subscribe` and enter `ACCESS_TOKEN` (or send it as `Authorization: Bearer`). The page lists
+every child's feeds as links and QR codes, in Polish or English (`?lang=en`).
+
+The links point to `PUBLIC_URL`, or else to the address the page was opened on. Behind a reverse
+proxy that ends TLS, set `PUBLIC_URL` so that the links say `https`. In `shared` mode every link
+and QR code holds `ACCESS_TOKEN`.
 
 ## Calendar subscription
 

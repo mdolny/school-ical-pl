@@ -32,13 +32,17 @@
     <p class="error" id="token-error" role="alert">{{ t.token_wrong }}</p>
     {%- endif %}
   </form>
-{%- elif view == "shared" %}
-  <p class="card">{{ t.shared_mode }}</p>
 {%- elif view == "unavailable" %}
   <p class="card error" role="alert">{{ t.unavailable }}</p>
   <p><a href="{{ url_for('subscribe.page', lang=lang) }}">{{ t.retry }}</a></p>
 {%- else %}
-  <p>{{ t.intro }}</p>
+  <p>{{ t.intro }}{% if not shared %} {{ t.share_warning }}{% endif %}</p>
+  {%- if shared %}
+  <p class="card">{{ t.shared_mode }}</p>
+  {%- endif %}
+  {%- if insecure %}
+  <p class="card">{{ t.http_note }}</p>
+  {%- endif %}
   <p class="muted">{{ t.google_hint }}</p>
   {%- for name, feeds in children %}
   {%- set child = loop.index %}
@@ -50,9 +54,9 @@
       <li class="card">
         <h3 id="feed-{{ key }}">{{ feed.title }}</h3>
         <a class="button" href="{{ feed.webcal_url }}" aria-describedby="child-{{ child }} feed-{{ key }}">{{ t.subscribe }}</a>
-        <label for="url-{{ key }}">{{ t.https_label }}</label>
+        <label for="url-{{ key }}">{{ t.url_label.format(scheme) }}</label>
         <div class="row">
-          <input id="url-{{ key }}" type="text" readonly spellcheck="false" translate="no" value="{{ feed.https_url }}" aria-describedby="child-{{ child }} feed-{{ key }}">
+          <input id="url-{{ key }}" type="text" readonly spellcheck="false" translate="no" value="{{ feed.url }}" aria-describedby="child-{{ child }} feed-{{ key }}">
           <button type="button" data-copy="url-{{ key }}" aria-describedby="child-{{ child }} feed-{{ key }}" hidden>{{ t.copy }}</button>
         </div>
         <details>

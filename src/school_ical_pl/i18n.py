@@ -100,11 +100,12 @@ class PageLabels:
     token_wrong: str
     sign_in: str
     intro: str
+    share_warning: str  # not in shared mode, where a link gives away more
     calendar_feed: str
     events_feed: str
     homework_feed: str
     subscribe: str
-    https_label: str
+    url_label: str  # {} is HTTP or HTTPS
     copy: str
     copied: str
     copy_failed: str
@@ -116,6 +117,7 @@ class PageLabels:
     unavailable: str
     retry: str
     shared_mode: str
+    http_note: str
     filters_title: str
     filters_intro: str  # followed by the character a filter starts with
     filters_join: str  # followed by the character between two filters
@@ -137,15 +139,16 @@ _PAGE_LABELS = {
         ),
         token_wrong="Nieprawidłowy token. Sprawdź ACCESS_TOKEN i spróbuj ponownie.",
         sign_in="Otwórz stronę",
-        intro=(
-            "Wybierz kalendarz i dodaj go na telefonie lub komputerze. Każdy, kto ma "
-            "link, widzi ten kalendarz, więc udostępniaj go tylko zaufanym osobom."
+        intro="Wybierz kalendarz i dodaj go na telefonie lub komputerze.",
+        share_warning=(
+            "Każdy, kto ma link, widzi ten kalendarz, więc udostępniaj go tylko "
+            "zaufanym osobom."
         ),
         calendar_feed="Plan lekcji",
         events_feed="Sprawdziany i wydarzenia",
         homework_feed="Zadania domowe",
         subscribe="Subskrybuj",
-        https_label="Link HTTPS",
+        url_label="Link {}",
         copy="Kopiuj link",
         copied="Link skopiowany.",
         copy_failed="Nie udało się skopiować. Link jest zaznaczony, skopiuj go ręcznie.",
@@ -154,18 +157,23 @@ _PAGE_LABELS = {
         qr_hint="Zeskanuj aparatem telefonu, aby dodać ten kalendarz.",
         google_hint=(
             "Kalendarz Google: na komputerze wybierz „Inne kalendarze”, potem "
-            "„Z adresu URL”, i wklej link HTTPS."
+            "„Z adresu URL”, i wklej skopiowany link."
         ),
         no_children="Na tym koncie nie ma dzieci.",
         unavailable="Librus jest teraz niedostępny. Spróbuj ponownie za kilka minut.",
         retry="Spróbuj ponownie",
         shared_mode=(
-            "Linki są ukryte, bo serwer ma FEED_TOKENS_MODE=shared i każdy link "
-            "zawierałby token administratora. Ustaw FEED_TOKENS_MODE=per-feed, aby je "
-            "zobaczyć. Dotychczasowe subskrypcje trzeba będzie wtedy dodać od nowa."
+            "Uwaga: każdy link i kod QR zawiera ACCESS_TOKEN, czyli token "
+            "administratora. Kto go dostanie, otworzy wszystkie kalendarze i tę stronę. "
+            "Zalecamy FEED_TOKENS_MODE=per-feed. Dotychczasowe subskrypcje trzeba będzie "
+            "wtedy dodać od nowa."
+        ),
+        http_note=(
+            "Te linki używają HTTP, bez szyfrowania. Niektóre aplikacje kalendarza "
+            "wymagają HTTPS. Jeśli serwer ma adres HTTPS, ustaw go w PUBLIC_URL."
         ),
         filters_title="Filtry (opcjonalnie)",
-        filters_intro="Dopisz filtr na końcu linku HTTPS, zaczynając od znaku",
+        filters_intro="Dopisz filtr na końcu linku, zaczynając od znaku",
         filters_join="Kolejne filtry łącz znakiem",
         filter_types=(
             "Tylko wybrane rodzaje: exam, quiz, other, meeting, freeday. Dla kalendarza "
@@ -198,15 +206,16 @@ _PAGE_LABELS = {
         ),
         token_wrong="Wrong token. Check ACCESS_TOKEN and try again.",
         sign_in="Open the page",
-        intro=(
-            "Pick a calendar and add it on your phone or computer. Anyone who has a link "
-            "can see that calendar, so share it only with people you trust."
+        intro="Pick a calendar and add it on your phone or computer.",
+        share_warning=(
+            "Anyone who has a link can see that calendar, so share it only with people "
+            "you trust."
         ),
         calendar_feed="Lessons",
         events_feed="Exams and events",
         homework_feed="Homework",
         subscribe="Subscribe",
-        https_label="HTTPS link",
+        url_label="{} link",
         copy="Copy link",
         copied="Link copied.",
         copy_failed="Could not copy. The link is selected, so copy it by hand.",
@@ -215,18 +224,23 @@ _PAGE_LABELS = {
         qr_hint="Scan it with your phone camera to add this calendar.",
         google_hint=(
             "Google Calendar: on a computer, choose “Other calendars”, then “From URL”, "
-            "and paste the HTTPS link."
+            "and paste the copied link."
         ),
         no_children="This account has no children.",
         unavailable="Librus is not available right now. Try again in a few minutes.",
         retry="Try again",
         shared_mode=(
-            "Links are hidden because the server has FEED_TOKENS_MODE=shared, so every "
-            "link would hold the admin token. Set FEED_TOKENS_MODE=per-feed to see them. "
-            "You will then have to add your current subscriptions again."
+            "Warning: every link and QR code holds ACCESS_TOKEN, the admin token. "
+            "Anyone who gets it can open every calendar and this page. "
+            "We recommend FEED_TOKENS_MODE=per-feed. You will then have to add your "
+            "current subscriptions again."
+        ),
+        http_note=(
+            "These links use HTTP, without encryption. Some calendar apps need HTTPS. "
+            "If the server has an HTTPS address, set it as PUBLIC_URL."
         ),
         filters_title="Filters (optional)",
-        filters_intro="Add a filter to the end of the HTTPS link, starting with",
+        filters_intro="Add a filter to the end of the link, starting with",
         filters_join="Join more filters with",
         filter_types=(
             "Only these kinds: exam, quiz, other, meeting, freeday. For exams and events."

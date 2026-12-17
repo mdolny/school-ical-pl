@@ -1,8 +1,8 @@
 """The subscribe page (AC6.1, AC6.2): each child's feeds as links and QR codes.
 
 Read-only and behind ACCESS_TOKEN, taken from `Authorization: Bearer` or from a small form that
-sets a signed cookie. That token is never in a URL, a log line or the page, and there is no form
-for Librus credentials. Every response forbids caching, referrers, framing and outside resources.
+sets a signed cookie. There is no form for Librus credentials. That token is never logged, and the
+page holds it only in FEED_TOKENS_MODE=shared, where it is what every feed link carries. Every response forbids caching, referrers, framing and outside resources.
 """
 
 import base64
@@ -11,6 +11,7 @@ import logging
 import time
 from dataclasses import dataclass
 from importlib import resources
+from urllib.parse import quote
 
 import segno
 from flask import (
@@ -29,7 +30,7 @@ from school_ical_pl.config import SHARED, Settings
 from school_ical_pl.i18n import LANGUAGES, PageLabels, page_labels
 from school_ical_pl.links import (
     feed_id,
-    feed_token,
+    feed_path,
     session_is_valid,
     session_value,
     token_matches,
@@ -89,7 +90,7 @@ _HEADERS = {
 @dataclass(frozen=True)
 class _Link:
     title: str
-    https_url: str
+    url: str
     webcal_url: str
     qr: Markup
 
@@ -149,19 +150,25 @@ def _sign_in_form(lang: str, *, failed: bool) -> Response:
     return response
 
 
-def _link(settings: Settings, fid: str, kind: str, title: str) -> _Link:
-    """The feed's address on the host this page was opened on. Always TLS: it holds a token."""
-    token = feed_token(settings, fid, kind) or None  # None: auth is off, no query
-    path = url_for("school_ical_pl.feed", feed_id=fid, kind=kind, token=token)
-    address = f"{request.host}{path}"
-    webcal_url = f"webcal://{address}"
+def _base_url(settings: Settings) -> str:
+    """PUBLIC_URL, else the scheme, host and prefix of this request.
+
+    X-Forwarded-* counts only where the server already applies it (gunicorn: loopback proxies).
+    """
+    here = f"{request.scheme}://{request.host}{quote(request.script_root)}"
+    return settings.public_url or here
+
+
+def _link(settings: Settings, base: str, fid: str, kind: str, title: str) -> _Link:
+    url = f"{base}{feed_path(settings, fid, kind)}"
+    webcal_url = f"webcal://{url.partition('://')[2]}"
     qr = segno.make(webcal_url, error="m").svg_inline(
         dark="#000", light="#fff", omitsize=True, border=4
     )
-    return _Link(title, f"https://{address}", webcal_url, Markup(qr))
+    return _Link(title, url, webcal_url, Markup(qr))
 
 
-def _children(rt: Runtime, t: PageLabels) -> list[tuple[str, list[_Link]]]:
+def _children(rt: Runtime, t: PageLabels, base: str) -> list[tuple[str, list[_Link]]]:
     feeds = (
         ("calendar", t.calendar_feed),
         ("events", t.events_feed),
@@ -171,7 +178,7 @@ def _children(rt: Runtime, t: PageLabels) -> list[tuple[str, list[_Link]]]:
         (
             child.name,
             [
-                _link(rt.settings, feed_id(rt.settings, login), kind, title)
+                _link(rt.settings, base, feed_id(rt.settings, login), kind, title)
                 for kind, title in feeds
             ],
         )
@@ -185,8 +192,6 @@ def page() -> ResponseReturnValue:
     lang = _language(rt.settings)
     if not _signed_in(rt.settings):
         return _sign_in_form(lang, failed=_bearer() is not None)
-    if rt.settings.access_token and rt.settings.feed_tokens_mode == SHARED:
-        return _render(lang, "shared")  # its links would hold ACCESS_TOKEN
     try:
         ensure_ready(rt, background=multithreaded())
     except Exception:
@@ -194,10 +199,17 @@ def page() -> ResponseReturnValue:
         response = _render(lang, "unavailable", 503)
         response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
         return response
+    base = _base_url(rt.settings)
+    scheme = base.partition("://")[0]
     return _render(
         lang,
         "feeds",
-        children=_children(rt, page_labels(lang)),
+        children=_children(rt, page_labels(lang), base),
+        scheme=scheme.upper(),
+        insecure=scheme == "http",
+        # In shared mode every link carries ACCESS_TOKEN.
+        shared=bool(rt.settings.access_token)
+        and rt.settings.feed_tokens_mode == SHARED,
         filter_examples=_FILTER_EXAMPLES,
         first_separator="&" if rt.settings.access_token else "?",
     )

@@ -9,7 +9,7 @@ import hashlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl
 
 from flask import Blueprint, Response, abort, jsonify, request
 from flask.typing import ResponseReturnValue
@@ -20,7 +20,13 @@ from school_ical_pl.config import Settings
 from school_ical_pl.errors import RateLimited
 from school_ical_pl.feeds import get_events_ics, get_homework_ics, get_ics
 from school_ical_pl.filters import FeedFilter, FilterError, parse_filter
-from school_ical_pl.links import child_ref, feed_id, feed_token, token_matches
+from school_ical_pl.links import (
+    child_ref,
+    feed_id,
+    feed_path,
+    feed_token,
+    token_matches,
+)
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
 from school_ical_pl.web import subscribe
@@ -78,20 +84,14 @@ def _check_token() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _feed_url(settings: Settings, fid: str, kind: str) -> str:
-    token = feed_token(settings, fid, kind)
-    query = f"?{urlencode({'token': token})}" if token else ""
-    return f"/feeds/{fid}/{kind}.ics{query}"
-
-
 def _index_entry(settings: Settings, login: str, name: str) -> dict[str, str]:
     fid = feed_id(settings, login)
     return {
         "name": name,
         "feed_id": fid,
-        "timetable_url": _feed_url(settings, fid, "calendar"),
-        "events_url": _feed_url(settings, fid, "events"),
-        "homework_url": _feed_url(settings, fid, "homework"),
+        "timetable_url": feed_path(settings, fid, "calendar"),
+        "events_url": feed_path(settings, fid, "events"),
+        "homework_url": feed_path(settings, fid, "homework"),
     }
 
 
