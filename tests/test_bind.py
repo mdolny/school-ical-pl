@@ -114,3 +114,9 @@ def test_the_image_loads_the_gunicorn_hook():
 
     assert "COPY app.py gunicorn.conf.py ./" in lines
     assert command[command.index("-c") + 1] == "gunicorn.conf.py"
+
+
+def test_gunicorn_opens_no_control_socket():
+    assert (
+        runpy.run_path(str(ROOT / "gunicorn.conf.py"))["control_socket_disable"] is True
+    )
