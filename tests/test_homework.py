@@ -467,3 +467,33 @@ def test_id_less_items_keep_their_uid_when_the_api_reorders_them(ref):
 
     assert {x.subject_id or x.teacher_id: x.id for x in again} == first
     assert len(set(first.values())) == 2
+
+
+@pytest.mark.parametrize("kind", ["homework", "events", "calendar"])
+def test_a_lone_cr_in_a_name_does_not_break_the_feed(kind, client, librus):
+    _signed_in(librus)
+    librus.add_api("Subjects", json={"Subjects": [{"Id": 1, "Name": "Ma\rtematyka"}]})
+    librus.add_api(
+        "Users", json={"Users": [{"Id": 2, "FirstName": "Ewa\r", "LastName": "X"}]}
+    )
+    librus.add_api(
+        "HomeWorks/Categories", json={"Categories": [{"Id": 3, "Name": "Praca\rx"}]}
+    )
+    item = {"Id": 1, "DueDate": "2026-03-09", "Subject": {"Id": 1}}
+    librus.add_api(ENDPOINT, json={ENDPOINT: [item | {"Teacher": {"Id": 2}}]})
+    exam = {"Id": 4, "Date": "2026-03-10", "Subject": {"Id": 1}, "Category": {"Id": 3}}
+    librus.add_api("HomeWorks", json={"HomeWorks": [exam | {"CreatedBy": {"Id": 2}}]})
+    librus.add_api("ParentTeacherConferences", json={"ParentTeacherConferences": []})
+    librus.add_api("SchoolFreeDays", json={"SchoolFreeDays": []})
+    lesson = {
+        "HourFrom": "08:00",
+        "HourTo": "08:45",
+        "Subject": {"Id": 1, "Name": "Ma\rtematyka"},
+        "Teacher": {"FirstName": "Ewa\r", "LastName": "X"},
+    }
+    librus.mock.get(f"{API}/Timetables", json={"Timetable": {"2026-03-09": [[lesson]]}})
+
+    response = _get(client, kind=kind)
+
+    assert any("Ma\ntematyka" in s for s in _summaries(response))
+    assert b"\r" not in response.data.replace(b"\r\n", b"")

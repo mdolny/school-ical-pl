@@ -44,6 +44,11 @@ def _newlines(value: Any) -> Any:
     return value.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _full_name(person: JsonObject) -> str:
+    name = f"{person.get('FirstName', '')} {person.get('LastName', '')}".strip()
+    return str(_newlines(name))
+
+
 def due_day(item: JsonObject) -> date | None:
     """An assignment's `DueDate`, or None when it has no usable one."""
     value = item.get("DueDate")
@@ -179,10 +184,8 @@ def parse_timetable(timetable: JsonObject) -> list[Lesson]:
                         date_key=date_key,
                         hour_from=hour_from,
                         hour_to=hour_to,
-                        subject=subject_obj.get("Name", "?"),
-                        teacher=(
-                            f"{teacher_obj.get('FirstName', '')} {teacher_obj.get('LastName', '')}"
-                        ).strip(),
+                        subject=_newlines(subject_obj.get("Name", "?")),
+                        teacher=_full_name(teacher_obj),
                         number=lesson.get("LessonNo", 0),
                         substitution=bool(lesson.get("IsSubstitutionClass")),
                         subject_id=subject_obj.get("Id"),
@@ -194,15 +197,12 @@ def parse_timetable(timetable: JsonObject) -> list[Lesson]:
 
 
 def parse_subjects(data: JsonObject) -> dict[int | None, str]:
-    return {s["Id"]: s.get("Name", "?") for s in data.get("Subjects", [])}
+    return {s["Id"]: _newlines(s.get("Name", "?")) for s in data.get("Subjects", [])}
 
 
 def parse_users(data: JsonObject) -> dict[int | None, str]:
-    return {
-        u["Id"]: f"{u.get('FirstName', '')} {u.get('LastName', '')}".strip()
-        for u in data.get("Users", [])
-    }
+    return {u["Id"]: _full_name(u) for u in data.get("Users", [])}
 
 
 def parse_hw_categories(data: JsonObject) -> dict[int | None, str]:
-    return {c["Id"]: c.get("Name", "?") for c in data.get("Categories", [])}
+    return {c["Id"]: _newlines(c.get("Name", "?")) for c in data.get("Categories", [])}
