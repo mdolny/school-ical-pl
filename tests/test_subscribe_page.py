@@ -310,7 +310,8 @@ def test_the_page_never_holds_the_admin_token_or_a_login_form(page):
 
     assert TEST_ACCESS_TOKEN not in response.text
     assert base64.b64encode(TEST_ACCESS_TOKEN.encode()).decode() not in response.text
-    assert "<form" not in response.text
+    # The only forms are the link builder's, which ask for no secret.
+    assert set(re.findall(r'<form[^>]* method="([a-z]+)"', response.text)) == {"get"}
     assert "password" not in response.text
 
 
@@ -372,20 +373,6 @@ def test_the_sign_in_form_keeps_the_language(page):
     assert 'action="/subscribe?lang=en"' in form.text
     signed_in = _sign_in(page, path=f"{PAGE}?lang=en")
     assert signed_in.headers["Location"] == "/subscribe?lang=en"
-
-
-@pytest.mark.parametrize("lang", ["pl", "en"])
-def test_it_explains_the_filters(page, lang):
-    response = page.get(f"{PAGE}?lang={lang}", headers=BEARER)
-
-    for example in (
-        "types=exam,quiz",
-        "subjects=Matematyka,Fizyka",
-        "cancelled=strike",
-        "reminder=1d@18:00",
-        "lang=en",
-    ):
-        assert f"<code>{example}</code>" in response.text
 
 
 @pytest.mark.usefixtures("frozen_time")
@@ -592,7 +579,6 @@ def test_without_auth_it_opens_and_links_carry_no_token(clock, librus):
     assert response.status_code == 200
     assert all(link.endswith(".ics") for link in _links(response, "http"))
     assert _links(response, "http")
-    assert "<code>?</code>" in response.text
     signed_in = _sign_in(client, token="")
     assert signed_in.status_code == 303
     assert "Set-Cookie" not in signed_in.headers

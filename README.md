@@ -133,6 +133,11 @@ every child's feeds as links and QR codes, in Polish or English (`?lang=en`).
 
 The links point to `PUBLIC_URL`, or else to the address the page was opened on.
 
+**Custom link.** At the bottom of the page, pick a child and a calendar, then what it should hold:
+entry types, subjects, cancelled lessons, a reminder and the calendar's language (see
+[Filters and reminders](#filters-and-reminders)). The page gives the link and its QR code. It needs
+no JavaScript. A subject whose name has a comma cannot be named in a link, so it is not offered.
+
 **Behind a reverse proxy, set `PUBLIC_URL`** to the address people use, including its path, for
 example `https://example.com/cal`. The proxy may strip that path before it reaches the service.
 Sign in through that address: with an `https` `PUBLIC_URL` the sign-in cookie is `Secure`, and a

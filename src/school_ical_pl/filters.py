@@ -19,7 +19,7 @@ HIDE, SHOW, STRIKE = "hide", "show", "strike"  # cancelled=
 EXAM, QUIZ, OTHER, MEETING, FREEDAY = "exam", "quiz", "other", "meeting", "freeday"
 TYPES = frozenset({EXAM, QUIZ, OTHER, MEETING, FREEDAY})
 ENTRY_TYPES = frozenset({EXAM, QUIZ, OTHER})  # told apart by their Librus category name
-_APPLIES = {
+APPLIES = {
     "calendar": ("subjects", "cancelled", "lang"),
     "events": ("types", "subjects", "reminder", "lang"),
     "homework": ("subjects", "reminder", "lang"),
@@ -131,7 +131,7 @@ def parse_filter(
         values = args.getlist(name)
         if not values:
             continue
-        if len(values) > 1 or name not in _APPLIES[kind]:
+        if len(values) > 1 or name not in APPLIES[kind]:
             raise FilterError(name)
         given[name] = values[0]
     return FeedFilter(

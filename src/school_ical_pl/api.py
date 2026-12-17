@@ -175,12 +175,17 @@ def complete_lookups(
     )
 
 
+def subject_names(rt: Runtime, login: str, reading: Reading) -> Names:
+    """Subject id -> name, cached; empty when it cannot be loaded."""
+    return _lookup(rt, login, reading, "Subjects", "subjects", parse_subjects)
+
+
 def get_lookups(
     rt: Runtime, login: str, reading: Reading, *, categories: bool = True
 ) -> Lookups:
     """The name tables; `categories=False` leaves out the one only HomeWorks entries need."""
     return Lookups(
-        subjects=_lookup(rt, login, reading, "Subjects", "subjects", parse_subjects),
+        subjects=subject_names(rt, login, reading),
         users=_lookup(rt, login, reading, "Users", "users", parse_users),
         hw_categories=_lookup(
             rt,
