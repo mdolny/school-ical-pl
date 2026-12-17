@@ -11,8 +11,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+import responses
 import time_machine
-from conftest import API, FROZEN_NOW, LOGIN, TEST_SETTINGS, auth, fixture_json
+from conftest import API, FROZEN_NOW, LOGIN, PORTAL, TEST_SETTINGS, auth, fixture_json
 from icalendar import Calendar
 
 from school_ical_pl import __version__
@@ -255,3 +256,30 @@ def test_the_free_day_event_is_all_day(client, librus, frozen_time, clock):
     events = _events(_fetch(client, "events").data)
 
     assert any(type(e["DTSTART"].dt) is date for e in events)
+
+
+@time_machine.travel(FROZEN_NOW, tick=False)
+@pytest.mark.parametrize("feed", FEEDS)
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
+def test_special_characters_in_the_childs_name_are_escaped(
+    client, librus, feed, newline
+):
+    librus.add_all()
+    accounts = fixture_json("portal/accounts.json")["accounts"]
+    named = {**accounts[0], "studentName": f"Ala, T; \\ x{newline}Y"}
+    librus.mock.replace(
+        responses.GET,
+        f"{PORTAL}/api/v3/SynergiaAccounts",
+        json={"accounts": [named, *accounts[1:]]},
+    )
+
+    text = _fetch(client, feed).data.replace(b"\r\n ", b"")  # unfold the long lines
+
+    names = [
+        line
+        for line in text.split(b"\r\n")
+        if line.startswith((b"NAME:", b"X-WR-CALNAME:"))
+    ]
+    assert len(names) == 2
+    for line in names:
+        assert line.endswith(rb" - Ala\, T\; \\ x\nY")
