@@ -176,10 +176,13 @@ working. Any other failure serves the last good copy or 503, and so does a list 
 due date the app can read (`DueDate`, with or without a time). Skipped entries are counted in the log
 as `PORTAL_CHANGED`.
 
-The list (`HomeWorkAssignments`, seen in one live check) names a lesson, not a subject. The subject
-is found through the lesson list (`Lessons`, **not verified against a live account**: it comes from
-community clients). When that gives no subject, the assignment stays, its title has the topic only,
-and the `subjects` filter keeps it. The log counts such assignments.
+The list (`HomeWorkAssignments`) names a lesson, not a subject. The subject is found through the
+lesson list (`Lessons`) and the subject names (`Subjects`). When that gives no subject, the
+assignment stays, its title has the topic only, and the `subjects` filter keeps it. The log counts
+such assignments.
+
+**Verified live on one account** (2026-12-17, response shape only): `HomeWorkAssignments`, `Lessons`
+and `Subjects`. Limit: the assignments seen there all shared one lesson.
 
 ## Event UIDs
 
