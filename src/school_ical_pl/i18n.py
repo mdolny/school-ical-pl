@@ -118,14 +118,30 @@ class PageLabels:
     retry: str
     shared_mode: str
     http_note: str
-    filters_title: str
-    filters_intro: str  # followed by the character a filter starts with
-    filters_join: str  # followed by the character between two filters
-    filter_types: str
-    filter_subjects: str
-    filter_cancelled: str
-    filter_reminder: str
-    filter_lang: str
+    builder_open: str
+    builder_title: str
+    builder_intro: str
+    builder_child: str
+    builder_feed: str
+    builder_show: str
+    builder_none_is_all: str
+    builder_types: str
+    type_names: dict[str, str]
+    builder_subjects: str
+    builder_no_subjects: str
+    builder_cancelled: str
+    cancelled_names: dict[str, str]
+    builder_reminder: str
+    builder_remind_day: str
+    builder_remind_time: str
+    remind_names: tuple[str, ...]  # off, then 0 to 7 days before
+    builder_lang: str
+    builder_make: str
+    builder_result: str
+    builder_time_error: str
+    builder_subjects_error: str  # {} is how many subjects a link may name
+    builder_invalid: str
+    advanced_note: str
 
 
 _PAGE_LABELS = {
@@ -172,27 +188,52 @@ _PAGE_LABELS = {
             "Te linki używają HTTP, bez szyfrowania. Niektóre aplikacje kalendarza "
             "wymagają HTTPS. Jeśli serwer ma adres HTTPS, ustaw go w PUBLIC_URL."
         ),
-        filters_title="Filtry (opcjonalnie)",
-        filters_intro="Dopisz filtr na końcu linku, zaczynając od znaku",
-        filters_join="Kolejne filtry łącz znakiem",
-        filter_types=(
-            "Tylko wybrane rodzaje: exam, quiz, other, meeting, freeday. Dla kalendarza "
-            "sprawdzianów i wydarzeń."
+        builder_open="Ustaw własny link",
+        builder_title="Własny link",
+        builder_intro="Wybierz, co ma być w kalendarzu. Dostaniesz gotowy link i kod QR.",
+        builder_child="Dziecko",
+        builder_feed="Kalendarz",
+        builder_show="Pokaż opcje",
+        builder_none_is_all="Jeśli nic nie zaznaczysz, zostaną wszystkie.",
+        builder_types="Rodzaje wpisów",
+        type_names={
+            "exam": "Sprawdziany",
+            "quiz": "Kartkówki",
+            "other": "Inne wpisy",
+            "meeting": "Zebrania",
+            "freeday": "Dni wolne",
+        },
+        builder_subjects="Przedmioty",
+        builder_no_subjects=(
+            "Lista przedmiotów jest teraz niedostępna. Spróbuj ponownie później."
         ),
-        filter_subjects=(
-            "Tylko wybrane przedmioty, z nazwami jak w Librusie (spację zapisz jako "
-            "%20). Dla wszystkich kalendarzy."
+        builder_cancelled="Odwołane lekcje",
+        cancelled_names={"hide": "Ukryj", "show": "Pokaż", "strike": "Przekreśl"},
+        builder_reminder="Przypomnienie",
+        builder_remind_day="Kiedy",
+        builder_remind_time="Godzina",
+        remind_names=(
+            "Wyłączone",
+            "W dniu wydarzenia",
+            "1 dzień wcześniej",
+            "2 dni wcześniej",
+            "3 dni wcześniej",
+            "4 dni wcześniej",
+            "5 dni wcześniej",
+            "6 dni wcześniej",
+            "7 dni wcześniej",
         ),
-        filter_cancelled=(
-            "Odwołane lekcje: hide (ukryte), show (widoczne) lub strike (przekreślone). "
-            "Dla planu lekcji."
+        builder_lang="Język słów dodawanych w kalendarzu",
+        builder_make="Utwórz link",
+        builder_result="Twój link",
+        builder_time_error="Podaj godzinę przypomnienia w formacie GG:MM.",
+        builder_subjects_error=(
+            "Zaznacz najwyżej {} przedmiotów (przy bardzo długich nazwach mniej)."
         ),
-        filter_reminder=(
-            "Przypomnienie dzień wcześniej o 18:00. Dla sprawdzianów i wydarzeń oraz "
-            "zadań domowych."
-        ),
-        filter_lang=(
-            "Język słów dodawanych w kalendarzu: pl lub en. Dla wszystkich kalendarzy."
+        builder_invalid="Nie można utworzyć linku z tych opcji. Wybierz je ponownie.",
+        advanced_note=(
+            "Dla zaawansowanych: filtry można też dopisać do linku ręcznie, opisuje je "
+            "plik README."
         ),
     ),
     EN: PageLabels(
@@ -239,21 +280,51 @@ _PAGE_LABELS = {
             "These links use HTTP, without encryption. Some calendar apps need HTTPS. "
             "If the server has an HTTPS address, set it as PUBLIC_URL."
         ),
-        filters_title="Filters (optional)",
-        filters_intro="Add a filter to the end of the link, starting with",
-        filters_join="Join more filters with",
-        filter_types=(
-            "Only these kinds: exam, quiz, other, meeting, freeday. For exams and events."
+        builder_open="Make a custom link",
+        builder_title="Custom link",
+        builder_intro="Choose what the calendar holds and get a ready link and QR code.",
+        builder_child="Child",
+        builder_feed="Calendar",
+        builder_show="Show options",
+        builder_none_is_all="If you tick none, all of them stay.",
+        builder_types="Entry types",
+        type_names={
+            "exam": "Exams",
+            "quiz": "Quizzes",
+            "other": "Other entries",
+            "meeting": "Meetings",
+            "freeday": "Days off",
+        },
+        builder_subjects="Subjects",
+        builder_no_subjects="The subject list is not available right now. Try again later.",
+        builder_cancelled="Cancelled lessons",
+        cancelled_names={"hide": "Hide", "show": "Show", "strike": "Cross out"},
+        builder_reminder="Reminder",
+        builder_remind_day="When",
+        builder_remind_time="Time",
+        remind_names=(
+            "Off",
+            "On the day",
+            "1 day before",
+            "2 days before",
+            "3 days before",
+            "4 days before",
+            "5 days before",
+            "6 days before",
+            "7 days before",
         ),
-        filter_subjects=(
-            "Only these subjects, named as in Librus (write a space as %20). For all "
-            "calendars."
+        builder_lang="Language of the words the calendar adds",
+        builder_make="Make link",
+        builder_result="Your link",
+        builder_time_error="Enter the reminder time as HH:MM.",
+        builder_subjects_error=(
+            "Tick at most {} subjects (fewer if the names are very long)."
         ),
-        filter_cancelled="Cancelled lessons: hide, show or strike. For lessons.",
-        filter_reminder=(
-            "A reminder the day before at 18:00. For exams and events, and homework."
+        builder_invalid="These options cannot make a link. Choose them again.",
+        advanced_note=(
+            "Advanced: you can also type filters at the end of a link. The README lists "
+            "them."
         ),
-        filter_lang="The language of the words the calendar adds: pl or en. For all.",
     ),
 }
 

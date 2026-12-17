@@ -16,10 +16,11 @@ from werkzeug.datastructures import MultiDict
 from school_ical_pl.i18n import LANGUAGES, PL
 
 HIDE, SHOW, STRIKE = "hide", "show", "strike"  # cancelled=
+CANCELLED_MODES = (HIDE, SHOW, STRIKE)
 EXAM, QUIZ, OTHER, MEETING, FREEDAY = "exam", "quiz", "other", "meeting", "freeday"
 TYPES = frozenset({EXAM, QUIZ, OTHER, MEETING, FREEDAY})
 ENTRY_TYPES = frozenset({EXAM, QUIZ, OTHER})  # told apart by their Librus category name
-_APPLIES = {
+APPLIES = {
     "calendar": ("subjects", "cancelled", "lang"),
     "events": ("types", "subjects", "reminder", "lang"),
     "homework": ("subjects", "reminder", "lang"),
@@ -102,7 +103,7 @@ def _subjects(value: str) -> frozenset[str]:
 
 
 def _cancelled(value: str) -> str:
-    if value not in (HIDE, SHOW, STRIKE):
+    if value not in CANCELLED_MODES:
         raise FilterError("cancelled")
     return value
 
@@ -131,7 +132,7 @@ def parse_filter(
         values = args.getlist(name)
         if not values:
             continue
-        if len(values) > 1 or name not in _APPLIES[kind]:
+        if len(values) > 1 or name not in APPLIES[kind]:
             raise FilterError(name)
         given[name] = values[0]
     return FeedFilter(

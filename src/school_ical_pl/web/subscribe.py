@@ -1,4 +1,4 @@
-"""The subscribe page (AC6.1, AC6.2): each child's feeds as links and QR codes.
+"""The subscribe page (AC6.1-6.3): each child's feeds, and filtered ones, as links and QR codes.
 
 Read-only and behind ACCESS_TOKEN, taken from `Authorization: Bearer` or from a small form that
 sets a signed cookie. There is no form for Librus credentials. That token is never logged, and the
@@ -9,7 +9,7 @@ import base64
 import hashlib
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import resources
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -25,8 +25,17 @@ from flask import (
 )
 from flask.typing import ResponseReturnValue
 from markupsafe import Markup
+from werkzeug.datastructures import MultiDict
 
+from school_ical_pl.api import subject_names
+from school_ical_pl.cache import Reading
 from school_ical_pl.config import SHARED, Settings
+from school_ical_pl.filters import (
+    APPLIES,
+    CANCELLED_MODES,
+    MAX_SUBJECTS,
+    FilterError,
+)
 from school_ical_pl.i18n import LANGUAGES, PageLabels, page_labels
 from school_ical_pl.links import (
     feed_id,
@@ -36,6 +45,14 @@ from school_ical_pl.links import (
     token_matches,
 )
 from school_ical_pl.portal import Runtime, ensure_ready
+from school_ical_pl.web.builder import (
+    MAX_LINK_LENGTH,
+    TYPE_ORDER,
+    Choices,
+    filter_query,
+    offered_subjects,
+    read_choices,
+)
 from school_ical_pl.web.runtime import multithreaded, runtime
 
 log = logging.getLogger(__name__)
@@ -47,13 +64,6 @@ COOKIE = "subscribe_session"
 SESSION_SECONDS = 12 * 60 * 60
 MAX_FORM_BYTES = 4096
 RETRY_AFTER_SECONDS = 300
-_FILTER_EXAMPLES = (
-    "types=exam,quiz",
-    "subjects=Matematyka,Fizyka",
-    "cancelled=strike",
-    "reminder=1d@18:00",
-    "lang=en",
-)
 
 
 def _asset(name: str) -> Markup:
@@ -95,18 +105,36 @@ class _Link:
     qr: Markup
 
 
+@dataclass(frozen=True)
+class _Builder:
+    children: list[tuple[str, str]]  # (feed id, name)
+    feeds: dict[str, str]  # feed kind -> title
+    child: str  # the chosen feed id, "" before one is chosen
+    kind: str  # the chosen feed, "" before one is chosen
+    choices: Choices
+    subjects: list[str]
+    subjects_loaded: bool
+    error: str = ""  # the parameter a feed would refuse
+    link: _Link | None = None
+
+
 @bp.after_request
 def _protect(response: Response) -> Response:
     response.headers.update(_HEADERS)
     return response
 
 
+def _args() -> MultiDict[str, str]:
+    """The page's query; none of it when its bytes are not text."""
+    try:
+        return request.args
+    except UnicodeDecodeError:
+        return MultiDict()
+
+
 def _language(settings: Settings) -> str:
     """`?lang=` when it is one the page has, else FEED_LANG (Polish unless set)."""
-    try:
-        asked = request.args.get("lang", "")
-    except UnicodeDecodeError:
-        asked = ""
+    asked = _args().get("lang", "")
     return asked if asked in LANGUAGES else settings.feed_lang
 
 
@@ -176,8 +204,14 @@ def _base_url(settings: Settings) -> str:
     return settings.public_url or here
 
 
-def _link(settings: Settings, base: str, fid: str, kind: str, title: str) -> _Link:
+def _url(settings: Settings, base: str, fid: str, kind: str, query: str = "") -> str:
     url = f"{base}{feed_path(settings, fid, kind)}"
+    if not query:
+        return url
+    return f"{url}{'&' if '?' in url else '?'}{query}"
+
+
+def _link(url: str, title: str) -> _Link:
     webcal_url = f"webcal://{url.partition('://')[2]}"
     qr = segno.make(webcal_url, error="m").svg_inline(
         dark="#000", light="#fff", omitsize=True, border=4
@@ -185,22 +219,61 @@ def _link(settings: Settings, base: str, fid: str, kind: str, title: str) -> _Li
     return _Link(title, url, webcal_url, Markup(qr))
 
 
+def _feed_titles(t: PageLabels) -> dict[str, str]:
+    return {
+        "calendar": t.calendar_feed,
+        "events": t.events_feed,
+        "homework": t.homework_feed,
+    }
+
+
 def _children(rt: Runtime, t: PageLabels, base: str) -> list[tuple[str, list[_Link]]]:
-    feeds = (
-        ("calendar", t.calendar_feed),
-        ("events", t.events_feed),
-        ("homework", t.homework_feed),
-    )
     return [
         (
             child.name,
             [
-                _link(rt.settings, base, feed_id(rt.settings, login), kind, title)
-                for kind, title in feeds
+                _link(_url(rt.settings, base, feed_id(rt.settings, login), kind), title)
+                for kind, title in _feed_titles(t).items()
             ],
         )
         for login, child in rt.state.children.items()
     ]
+
+
+def _builder(
+    rt: Runtime, t: PageLabels, base: str, args: MultiDict[str, str]
+) -> _Builder:
+    """The builder's two steps: child and feed, then that feed's options and the link."""
+    settings = rt.settings
+    logins = {feed_id(settings, login): login for login in rt.state.children}
+    child, kind = args.get("child", ""), args.get("feed", "")
+    if child not in logins or kind not in APPLIES:
+        child, kind = "", ""
+    choices = read_choices(args, settings.feed_lang)
+    names: list[str] = []
+    if child:
+        reading = Reading(rt.cache, background=multithreaded())
+        names = list(subject_names(rt, logins[child], reading).values())
+    built = _Builder(
+        children=[(fid, rt.state.children[x].name) for fid, x in logins.items()],
+        feeds=_feed_titles(t),
+        child=child,
+        kind=kind,
+        choices=choices,
+        # A ticked name stays in sight even when the list cannot be loaded.
+        subjects=offered_subjects([*names, *choices.subjects]),
+        subjects_loaded=bool(names),
+    )
+    if not child or "make" not in args:
+        return built
+    try:
+        query = filter_query(choices, kind, settings.feed_lang)
+        url = _url(settings, base, child, kind, query)
+        if len(url) > MAX_LINK_LENGTH:
+            raise FilterError("subjects")
+    except FilterError as e:
+        return replace(built, error=str(e))
+    return replace(built, link=_link(url, t.builder_result))
 
 
 @bp.get("/subscribe")
@@ -218,17 +291,23 @@ def page() -> ResponseReturnValue:
         return response
     base = _base_url(rt.settings)
     scheme = base.partition("://")[0]
+    t = page_labels(lang)
+    builder = _builder(rt, t, base, _args())
     return _render(
         lang,
         "feeds",
-        children=_children(rt, page_labels(lang), base),
+        400 if builder.error else 200,
+        children=_children(rt, t, base),
+        builder=builder,
+        page_path=_page_path(),
+        type_order=TYPE_ORDER,
+        cancelled_modes=CANCELLED_MODES,
+        max_subjects=MAX_SUBJECTS,
         scheme=scheme.upper(),
         insecure=scheme == "http",
         # In shared mode every link carries ACCESS_TOKEN.
         shared=bool(rt.settings.access_token)
         and rt.settings.feed_tokens_mode == SHARED,
-        filter_examples=_FILTER_EXAMPLES,
-        first_separator="&" if rt.settings.access_token else "?",
     )
 
 

@@ -1,3 +1,16 @@
+{%- macro link_card(feed, key, describedby, about, open=false) %}
+        <a class="button" href="{{ feed.webcal_url }}" aria-describedby="{{ describedby }}">{{ t.subscribe }}</a>
+        <label for="url-{{ key }}">{{ t.url_label.format(scheme) }}</label>
+        <div class="row">
+          <input id="url-{{ key }}" type="text" readonly spellcheck="false" translate="no" value="{{ feed.url }}" aria-describedby="{{ describedby }}">
+          <button type="button" data-copy="url-{{ key }}" aria-describedby="{{ describedby }}" hidden>{{ t.copy }}</button>
+        </div>
+        <details{% if open %} open{% endif %}>
+          <summary aria-describedby="{{ describedby }}">{{ t.qr }}</summary>
+          <div class="qr" role="img" aria-label="{{ t.qr_name }}: {{ about }}">{{ feed.qr }}</div>
+          <p class="muted">{{ t.qr_hint }}</p>
+        </details>
+{%- endmacro -%}
 <!doctype html>
 <html lang="{{ lang }}">
 <head>
@@ -44,6 +57,9 @@
   <p class="card">{{ t.http_note }}</p>
   {%- endif %}
   <p class="muted">{{ t.google_hint }}</p>
+  {%- if builder.children %}
+  <p><a href="#builder">{{ t.builder_open }}</a></p>
+  {%- endif %}
   {%- for name, feeds in children %}
   {%- set child = loop.index %}
   <section aria-labelledby="child-{{ child }}">
@@ -53,17 +69,7 @@
     {%- set key = child ~ "-" ~ loop.index %}
       <li class="card">
         <h3 id="feed-{{ key }}">{{ feed.title }}</h3>
-        <a class="button" href="{{ feed.webcal_url }}" aria-describedby="child-{{ child }} feed-{{ key }}">{{ t.subscribe }}</a>
-        <label for="url-{{ key }}">{{ t.url_label.format(scheme) }}</label>
-        <div class="row">
-          <input id="url-{{ key }}" type="text" readonly spellcheck="false" translate="no" value="{{ feed.url }}" aria-describedby="child-{{ child }} feed-{{ key }}">
-          <button type="button" data-copy="url-{{ key }}" aria-describedby="child-{{ child }} feed-{{ key }}" hidden>{{ t.copy }}</button>
-        </div>
-        <details>
-          <summary aria-describedby="child-{{ child }} feed-{{ key }}">{{ t.qr }}</summary>
-          <div class="qr" role="img" aria-label="{{ t.qr_name }}: {{ name }}, {{ feed.title }}">{{ feed.qr }}</div>
-          <p class="muted">{{ t.qr_hint }}</p>
-        </details>
+        {{- link_card(feed, key, "child-" ~ child ~ " feed-" ~ key, name ~ ", " ~ feed.title) }}
       </li>
     {%- endfor %}
     </ul>
@@ -71,16 +77,105 @@
   {%- else %}
   <p class="card">{{ t.no_children }}</p>
   {%- endfor %}
-  <section aria-labelledby="filters">
-    <h2 id="filters">{{ t.filters_title }}</h2>
-    <p>{{ t.filters_intro }} <code>{{ first_separator }}</code>. {{ t.filters_join }} <code>&amp;</code>.</p>
-    <dl>
-    {%- for text in (t.filter_types, t.filter_subjects, t.filter_cancelled, t.filter_reminder, t.filter_lang) %}
-      <dt><code>{{ filter_examples[loop.index0] }}</code></dt>
-      <dd>{{ text }}</dd>
-    {%- endfor %}
-    </dl>
+  {%- if builder.children %}
+  <section aria-labelledby="builder">
+    <h2 id="builder">{{ t.builder_title }}</h2>
+    <p>{{ t.builder_intro }}</p>
+    <form class="card" method="get" action="{{ page_path }}#builder">
+      <input type="hidden" name="lang" value="{{ lang }}">
+      <label for="child">{{ t.builder_child }}</label>
+      <select id="child" name="child">
+        {%- for fid, name in builder.children %}
+        <option value="{{ fid }}"{% if fid == builder.child %} selected{% endif %} translate="no">{{ name }}</option>
+        {%- endfor %}
+      </select>
+      <fieldset>
+        <legend>{{ t.builder_feed }}</legend>
+        {%- for kind, title in builder.feeds.items() %}
+        <label class="choice"><input type="radio" name="feed" value="{{ kind }}"{% if kind == builder.kind or (not builder.kind and loop.first) %} checked{% endif %}> {{ title }}</label>
+        {%- endfor %}
+      </fieldset>
+      <button type="submit">{{ t.builder_show }}</button>
+    </form>
+    {%- if builder.kind %}
+    {%- set c = builder.choices %}
+    <form class="card" method="get" action="{{ page_path }}#result" aria-labelledby="options">
+      <input type="hidden" name="lang" value="{{ lang }}">
+      <input type="hidden" name="child" value="{{ builder.child }}">
+      <input type="hidden" name="feed" value="{{ builder.kind }}">
+      <h3 id="options"><span translate="no">{{ dict(builder.children)[builder.child] }}</span>: {{ builder.feeds[builder.kind] }}</h3>
+      {%- if builder.kind == "events" %}
+      <fieldset aria-describedby="types-hint">
+        <legend>{{ t.builder_types }}</legend>
+        <p class="muted" id="types-hint">{{ t.builder_none_is_all }}</p>
+        <div class="choices">
+          {%- for value in type_order %}
+          <label class="choice"><input type="checkbox" name="types" value="{{ value }}"{% if value in c.types %} checked{% endif %}> {{ t.type_names[value] }}</label>
+          {%- endfor %}
+        </div>
+      </fieldset>
+      {%- endif %}
+      {%- if builder.subjects %}
+      <fieldset aria-describedby="subjects-hint{% if builder.error == "subjects" %} builder-error{% endif %}">
+        <legend>{{ t.builder_subjects }}</legend>
+        <p class="muted" id="subjects-hint">{{ t.builder_none_is_all }}</p>
+        <div class="choices">
+          {%- for subject in builder.subjects %}
+          <label class="choice"><input type="checkbox" name="subject" value="{{ subject }}"{% if subject in c.subjects %} checked{% endif %}> <span translate="no">{{ subject }}</span></label>
+          {%- endfor %}
+        </div>
+      </fieldset>
+      {%- endif %}
+      {%- if not builder.subjects_loaded %}
+      <p class="muted">{{ t.builder_no_subjects }}</p>
+      {%- endif %}
+      {%- if builder.kind == "calendar" %}
+      <fieldset>
+        <legend>{{ t.builder_cancelled }}</legend>
+        {%- for value in cancelled_modes %}
+        <label class="choice"><input type="radio" name="cancelled" value="{{ value }}"{% if value == c.cancelled %} checked{% endif %}> {{ t.cancelled_names[value] }}</label>
+        {%- endfor %}
+      </fieldset>
+      {%- else %}
+      <fieldset>
+        <legend>{{ t.builder_reminder }}</legend>
+        <label for="remind">{{ t.builder_remind_day }}</label>
+        <select id="remind" name="remind">
+          {%- for text in t.remind_names %}
+          {%- set value = "" if loop.first else loop.index0 - 1 %}
+          <option value="{{ value }}"{% if value|string == c.remind %} selected{% endif %}>{{ text }}</option>
+          {%- endfor %}
+        </select>
+        <label for="at">{{ t.builder_remind_time }}</label>
+        <input id="at" name="at" type="time" value="{{ c.at }}"{% if builder.error == "reminder" %} aria-invalid="true" aria-describedby="builder-error"{% endif %}>
+      </fieldset>
+      {%- endif %}
+      <fieldset>
+        <legend>{{ t.builder_lang }}</legend>
+        {%- for code in languages %}
+        <label class="choice"><input type="radio" name="calendar_lang" value="{{ code }}"{% if code == c.lang %} checked{% endif %}> <span lang="{{ code }}">{{ {"pl": "Polski", "en": "English"}[code] }}</span></label>
+        {%- endfor %}
+      </fieldset>
+      <button type="submit" name="make" value="1">{{ t.builder_make }}</button>
+    </form>
+    <div id="result">
+      {%- if builder.error %}
+      <p class="card error" id="builder-error" role="alert">
+        {%- if builder.error == "reminder" %}{{ t.builder_time_error }}
+        {%- elif builder.error == "subjects" %}{{ t.builder_subjects_error.format(max_subjects) }}
+        {%- else %}{{ t.builder_invalid }}{% endif -%}
+      </p>
+      {%- elif builder.link %}
+      <div class="card">
+        <h3 id="built">{{ builder.link.title }}</h3>
+        {{- link_card(builder.link, "built", "options built", dict(builder.children)[builder.child] ~ ", " ~ builder.feeds[builder.kind], open=true) }}
+      </div>
+      {%- endif %}
+    </div>
+    {%- endif %}
+    <p class="muted">{{ t.advanced_note }}</p>
   </section>
+  {%- endif %}
   <p id="copy-status" role="status" data-copied="{{ t.copied }}" data-failed="{{ t.copy_failed }}"></p>
   <script>{{ script }}</script>
 {%- endif %}

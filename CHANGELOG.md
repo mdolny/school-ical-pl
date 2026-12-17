@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Link builder on `/subscribe`: choose a child, a calendar and its filters, and get the link and
+  QR code, without JavaScript. It replaces the list of hand-typed filters on the page.
+
 ## 1.0.0 - 2026-12-17
 
 First release, published as a multi-arch image (amd64, arm64) at `ghcr.io/mdolny/school-ical-pl`.
