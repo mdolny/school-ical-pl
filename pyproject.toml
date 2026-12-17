@@ -25,7 +25,7 @@ dev = [
 ]
 
 [tool.setuptools.package-data]
-school_ical_pl = ["py.typed"]
+school_ical_pl = ["py.typed", "web/templates/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

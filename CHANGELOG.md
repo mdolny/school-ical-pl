@@ -4,6 +4,10 @@
 
 ### Added
 
+- Subscribe page at `/subscribe`: each child's feeds as `webcal://` and `http(s)://` links and QR
+  codes, in Polish or English (`?lang=`). Sign in with `ACCESS_TOKEN`, in the form or as
+  `Authorization: Bearer`. With `FEED_TOKENS_MODE=shared` the links hold `ACCESS_TOKEN`.
+- `PUBLIC_URL`: the address the subscribe page builds its links from.
 - English feed labels: `lang=en` on a feed URL, or `FEED_LANG=en` as the default. Polish stays the
   default and its output is unchanged. Names that Librus sends are not translated.
 - Homework feed, `/feeds/<feed_id>/homework.ics`: assignments on their due date. When Librus does
