@@ -5,11 +5,16 @@ Librus Synergia to iCalendar bridge. Fetches school timetables and events from
 `.ics` calendar feeds compatible with Google Calendar, Apple Calendar, Outlook,
 and any other iCal-compatible app.
 
-> **Unofficial project.** This is an independent community project. It is not
-> affiliated with, endorsed by or supported by LIBRUS Sp. z o.o. It uses
-> undocumented interfaces of the Librus parent portal, which can change or stop
-> working at any time. Run it only for your own account, on a machine you
-> control. You use it at your own risk.
+> **Unofficial project, no warranty.**
+>
+> - **Not Librus:** this is an independent community project. It is not affiliated with, endorsed by or
+>   supported by LIBRUS Sp. z o.o.
+> - **Your own account only:** it signs in with a parent's own Librus Synergia account and reads data through
+>   an unofficial, undocumented API. That API can change or stop working at any time, without notice.
+> - **Your responsibility:** you use it at your own risk. Check that your use is allowed by the Librus terms of
+>   service and your school's rules. Run it only for your own account, on a machine you control.
+> - **No warranty:** the software is provided "as is", without any warranty, as stated in sections 15 and 16
+>   of the [GPL-3.0 license](LICENSE).
 
 ## Features
 
@@ -23,19 +28,18 @@ and any other iCal-compatible app.
 
 ## Quick start
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/mdolny/school-ical-pl.git
-   cd school-ical-pl
-   ```
+You need Docker with the Compose plugin. Nothing has to be cloned: the released image comes from
+`ghcr.io/mdolny/school-ical-pl`.
 
-2. Create a `.env` file from the sample and make it private:
+1. Download the compose file and the settings template of the release into an empty folder:
    ```bash
-   cp .env.sample .env
+   mkdir school-ical-pl && cd school-ical-pl
+   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/docker-compose.yml
+   curl -fsSL https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/.env.sample -o .env
    chmod 600 .env
    ```
 
-3. Edit `.env` with your Librus parent portal credentials and an access token:
+2. Edit `.env` with your Librus parent portal credentials and an access token:
    ```
    LIBRUS_EMAIL=your_portal_email@example.com
    LIBRUS_PASS=your_portal_password
@@ -44,31 +48,42 @@ and any other iCal-compatible app.
 
    `ACCESS_TOKEN` needs at least 32 characters, or the service does not start.
 
-4. Build and start the service:
+3. Pull and start the service:
    ```bash
-   docker compose up -d --build
+   docker compose pull && docker compose up -d
    ```
 
-The service listens on `http://127.0.0.1:8082` (this machine only). To reach it
-from other devices or calendar services, put an HTTPS reverse proxy in front of it.
+The service listens on `http://127.0.0.1:8082` (this machine only; see `ports` in
+`docker-compose.yml`). To reach it from other devices or calendar services, put an HTTPS reverse
+proxy in front of it. Then open `/subscribe` or `/?token=<ACCESS_TOKEN>` for the feed links (see
+[Calendar subscription](#calendar-subscription)).
 
-### Install from GHCR
+### Image versions
 
 Released versions are published as a multi-arch image (amd64 and arm64) at
-`ghcr.io/mdolny/school-ical-pl`, tagged `X.Y.Z`, `X.Y`, `X` and `latest`. To use it
-instead of building, set the version in `.env` and pull:
+`ghcr.io/mdolny/school-ical-pl`, tagged `X.Y.Z`, `X.Y`, `X` and `latest`. `docker-compose.yml` uses
+`1.0.0` unless `.env` says otherwise. To pin or change the version, set it in `.env` and pull again:
 
 ```bash
 echo 'SCHOOL_ICAL_PL_VERSION=1.0.0' >> .env
 docker compose pull && docker compose up -d
 ```
 
-Or without compose (local port only, same hardening as `docker-compose.yml`):
+Without compose (local port only, same hardening as `docker-compose.yml`):
 
 ```bash
 docker run -d --name school-ical --env-file .env -p 127.0.0.1:8082:8080 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
   ghcr.io/mdolny/school-ical-pl:1.0.0
+```
+
+### Build from source
+
+```bash
+git clone https://github.com/mdolny/school-ical-pl.git
+cd school-ical-pl
+cp .env.sample .env && chmod 600 .env   # then edit it as in step 2
+docker compose up -d --build
 ```
 
 ## Configuration
@@ -288,6 +303,8 @@ The events calendar includes the following, each prefixed with a tag:
 - **Pinned dependencies** — Python packages pinned to exact versions;
   GitHub Actions pinned by commit SHA.
 
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a public issue for it.
+
 ## Code layout
 
 `app.py` is a thin entry point (`gunicorn app:app`); the code is in `src/school_ical_pl/`:
@@ -310,9 +327,14 @@ password logins back off 15 min, 1 h, then 6 h after a refusal (60 s after a tim
 
 Types are checked in CI with `mypy --strict src/school_ical_pl` (pinned in the `dev` group of `pyproject.toml`).
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): branch and pull request rules, the checks to run locally, and
+the rule that test data is always invented.
+
 ## License
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE). Provided without warranty; see the [disclaimer](#school-ical-pl) at the top.
 
 ## Credits
 
