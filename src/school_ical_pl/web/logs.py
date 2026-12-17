@@ -7,13 +7,31 @@ one), the URI when a request handler fails, and every request if the access log 
 import copy
 import logging
 import re
+from urllib.parse import unquote
 
+# A key starts after a delimiter. The lookbehind also keeps the search linear on a long line.
+_KEY_CHAR = r"[^?&;=\s\"']"
+_KEY = re.compile(rf"(?<!{_KEY_CHAR})({_KEY_CHAR}+)=")
 # A token ends at the next parameter or at the space before the HTTP version.
-_TOKEN = re.compile(r"(token=)[^& \t\r\n]*", re.IGNORECASE)
+_VALUE_END = re.compile(r"[& \t\r\n]")
+_BEARER = re.compile(r"(Bearer[ \t]+)[^ \t\r\n]+", re.IGNORECASE)
+
+
+def _redact_tokens(text: str) -> str:
+    """Hide the value of every `...token=`; the key may be percent-encoded, as the app decodes it."""
+    parts: list[str] = []
+    done = 0
+    for key in _KEY.finditer(text):
+        if key.start() < done or not unquote(key[1]).lower().endswith("token"):
+            continue
+        end = _VALUE_END.search(text, key.end())
+        parts += [text[done : key.end()], "***"]
+        done = end.start() if end else len(text)
+    return "".join([*parts, text[done:]])
 
 
 def _redact(text: str) -> str:
-    return _TOKEN.sub(r"\1***", text)
+    return _BEARER.sub(r"\1***", _redact_tokens(text))
 
 
 class RedactTokens(logging.Filter):

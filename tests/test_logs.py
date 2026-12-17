@@ -44,6 +44,17 @@ def _filtered(msg, args=(), exc_info=None):
             '"GET /?token=*** HTTP/1.1"',
         ),
         ("Booting worker with pid: %s", (7,), "Booting worker with pid: 7"),
+        # The app decodes the key, so an encoded one carries the real token.
+        (f"/a.ics?%74oken={SECRET}&x=1", (), "/a.ics?%74oken=***&x=1"),
+        (f"/a.ics?x=1&tok%65n={SECRET}", (), "/a.ics?x=1&tok%65n=***"),
+        (f"/a.ics?x=1;token={SECRET}", (), "/a.ics?x=1;token=***"),
+        (f"/a.ics;token={SECRET}", (), "/a.ics;token=***"),
+        (f"/a.ics?token=a;{SECRET}", (), "/a.ics?token=***"),
+        (f"token={SECRET}", (), "token=***"),  # the access log's query string atom
+        (f"access_token={SECRET}", (), "access_token=***"),
+        (f'"Bearer {SECRET}" 200', (), '"Bearer *** 200'),
+        (f"authorization: bearer  {SECRET}", (), "authorization: bearer  ***"),
+        ("/a.ics?types=exam&x=%74", (), "/a.ics?types=exam&x=%74"),
     ],
 )
 def test_the_filter_redacts_the_token(msg, args, expected):
@@ -101,6 +112,7 @@ def test_gunicorn_logs_no_token(monkeypatch, tmp_path):
         port = _wait_for_port(process, log)
         rejected = _send(port, b"GET " + query + "Język".encode() + b" HTTP/1.1")
         served = _send(port, f"GET /health?token={SECRET} HTTP/1.1".encode())
+        _send(port, f"GET /health?%74oken={SECRET} HTTP/1.1".encode())
     finally:
         process.terminate()
         process.wait(timeout=30)
@@ -112,4 +124,5 @@ def test_gunicorn_logs_no_token(monkeypatch, tmp_path):
         "Invalid request from ip=127.0.0.1" in text
     )  # the line that carried the token
     assert '"GET /health?token=*** HTTP/1.1" 200' in text
+    assert '"GET /health?%74oken=*** HTTP/1.1" 200' in text
     assert SECRET not in text
