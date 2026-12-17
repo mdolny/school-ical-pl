@@ -67,10 +67,13 @@ Steps (on an up-to-date `main`, after CI is green):
    - the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml` (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`)
      and the version in the README "Install from GHCR" section (already 1.0.0 for the first release).
 
-   Merge it, then tag the merged commit on `main`.
-2. Tag and push:
+   Merge it (squash), then tag the merged commit on `main`, not the branch commit: the squash makes
+   a new commit, and `publish` refuses a tag whose commit is not on `main`.
+2. Update `main`, check it is the merged commit, then tag and push:
 
    ```bash
+   git switch main && git pull --ff-only
+   git log --oneline -1    # the squashed "release: X.Y.Z" commit
    git tag -a v1.0.0 -m "v1.0.0"
    git push origin v1.0.0
    ```
