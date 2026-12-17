@@ -65,7 +65,9 @@ Steps (on an up-to-date `main`, after CI is green):
      then `git diff --numstat tests/golden` shows `1 1` per file;
    - `CHANGELOG.md`: rename `Unreleased` to `X.Y.Z - YYYY-MM-DD` and add an empty `Unreleased`;
    - the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml` (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`)
-     and the version in the README "Install from GHCR" section (already 1.0.0 for the first release).
+     and in the README: the `v1.0.0` in the two `curl` URLs of the quick start (`docker-compose.yml`
+     and `.env.sample`), the `SCHOOL_ICAL_PL_VERSION=` example and the image tags; find them with
+     `grep -n '1\.0\.0' README.md` (already 1.0.0 for the first release).
 
    Merge it (squash), then tag the merged commit on `main`, not the branch commit: the squash makes
    a new commit, and `publish` refuses a tag whose commit is not on `main`.

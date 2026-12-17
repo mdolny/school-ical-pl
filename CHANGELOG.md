@@ -28,7 +28,8 @@ First release, published as a multi-arch image (amd64, arm64) at `ghcr.io/mdolny
   them, although it is a hashed input that can be guessed. UIDs are not secret. Lessons that share a
   slot stay distinct.
 - A feed that cannot be built completely is never served partly: the last good copy is served, or a
-  503 when there is none yet. A missing optional section (403/404 from Librus) is the one exception.
+  503 when there is none yet or it is older than 7 days. A missing optional section (403/404 from
+  Librus) is the one exception.
 - `CACHE_TTL_SECONDS` has a 30-minute floor: a lower value is raised to 1800 with a warning, so
   Librus is not polled more often.
 - gunicorn 27.0.1 (from 24.1.1), with requests 2.34.2, beautifulsoup4 4.15.0 and icalendar 7.3.3.
