@@ -9,10 +9,13 @@ from conftest import API, FROZEN_NOW, LOGIN, TEST_SETTINGS, auth
 from icalendar import Calendar
 
 from school_ical_pl.links import feed_id
+from school_ical_pl.models import Window
+from school_ical_pl.parse import parse_homework
 from school_ical_pl.web.app import create_app
 
 ENDPOINT = "HomeWorkAssignments"
 FID = feed_id(TEST_SETTINGS, LOGIN)
+ANY_DATE = Window(date.min, date.max)
 
 
 def _url(query="", kind="homework"):
@@ -448,3 +451,19 @@ def test_line_breaks_in_events_text_become_newlines(client, librus):
         "[Wolne] f\ng",
     ]
     assert b"\r" not in response.data.replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize("ref", ["Subject", "Teacher"])
+def test_id_less_items_keep_their_uid_when_the_api_reorders_them(ref):
+    items = [
+        {"DueDate": "2026-03-09", "Topic": "A", ref: {"Id": 1}},
+        {"DueDate": "2026-03-09", "Topic": "A", ref: {"Id": 2}},
+    ]
+    first = {
+        x.subject_id or x.teacher_id: x.id for x in parse_homework(items, ANY_DATE)
+    }
+
+    again = parse_homework(items[::-1], ANY_DATE)
+
+    assert {x.subject_id or x.teacher_id: x.id for x in again} == first
+    assert len(set(first.values())) == 2
