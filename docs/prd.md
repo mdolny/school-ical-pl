@@ -44,6 +44,7 @@ Parents using the Librus Synergia school portal have no clean way to see lessons
 **US6: Subscribe page.** As a non-technical parent, I open one page and add feeds with a click or a QR code.
 - AC6.1: a read-only page lists children and feeds with webcal links, copyable https links and QR codes. It is protected by the admin token and holds no credential form.
 - AC6.2: the page and feed labels are available in Polish and English (configurable, Polish by default).
+- AC6.3: the subscribe page has a link builder form: pick a child and feed, then event types, subjects (names from Librus), cancelled lessons (hide, show, strike), an optional reminder (0-7 days before, at a time) and language. It shows the ready webcal and https links and a QR code for exactly those choices, using the same filter parameters as AC4.x. Invalid combinations are not offered; no hand-typed parameters are needed. It works without JavaScript and keeps the page's sign-in, CSP and no-store rules.
 
 **US7: Trust.** As a visitor, I understand what the project is and the risks.
 - AC7.1: GPL-3.0 LICENSE, a README disclaimer (unofficial, not affiliated with Librus, credentials stay on your machine, use at your own risk, conservative polling), SECURITY.md, CONTRIBUTING with fixture redaction rules, and a CHANGELOG.
