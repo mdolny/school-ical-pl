@@ -42,7 +42,9 @@ def add_reminder(event: Event, days_before: int, at: time, tz: ZoneInfo) -> Even
     The trigger is that instant in UTC. A duration from the start would be off by an hour when a
     calendar app counts its days across a clock change.
     """
-    start = event["dtstart"].dt
+    start = event.DTSTART
+    if start is None:
+        raise KeyError("DTSTART")
     day = start.date() if isinstance(start, datetime) else start
     ring = datetime.combine(day - timedelta(days=days_before), at, tz)
     alarm = Alarm()
