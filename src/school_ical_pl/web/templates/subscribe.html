@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111317" media="(prefers-color-scheme: dark)">
+<title>{{ t.title }}</title>
+<style>{{ style }}</style>
+</head>
+<body>
+<a class="skip" href="#main">{{ t.skip_to_content }}</a>
+<header>
+  <h1>{{ t.title }}</h1>
+  <nav aria-label="{{ t.language }}">
+    {%- for code in languages %}
+    <a href="{{ url_for('subscribe.page', lang=code) }}" lang="{{ code }}" hreflang="{{ code }}"{% if code == lang %} aria-current="page"{% endif %}>{{ {"pl": "Polski", "en": "English"}[code] }}</a>
+    {%- endfor %}
+  </nav>
+</header>
+<main id="main">
+{%- if view == "sign-in" %}
+  <form class="card" method="post" action="{{ url_for('subscribe.sign_in', lang=lang) }}">
+    <label for="token">{{ t.token_label }}</label>
+    <p class="muted" id="token-hint">{{ t.token_hint }}</p>
+    <div class="row">
+      <input id="token" name="token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required aria-describedby="token-hint{% if failed %} token-error{% endif %}"{% if failed %} aria-invalid="true" autofocus{% endif %}>
+      <button type="submit">{{ t.sign_in }}</button>
+    </div>
+    {%- if failed %}
+    <p class="error" id="token-error" role="alert">{{ t.token_wrong }}</p>
+    {%- endif %}
+  </form>
+{%- elif view == "shared" %}
+  <p class="card">{{ t.shared_mode }}</p>
+{%- elif view == "unavailable" %}
+  <p class="card error" role="alert">{{ t.unavailable }}</p>
+  <p><a href="{{ url_for('subscribe.page', lang=lang) }}">{{ t.retry }}</a></p>
+{%- else %}
+  <p>{{ t.intro }}</p>
+  <p class="muted">{{ t.google_hint }}</p>
+  {%- for name, feeds in children %}
+  {%- set child = loop.index %}
+  <section aria-labelledby="child-{{ child }}">
+    <h2 id="child-{{ child }}" translate="no">{{ name }}</h2>
+    <ul class="feeds">
+    {%- for feed in feeds %}
+    {%- set key = child ~ "-" ~ loop.index %}
+      <li class="card">
+        <h3 id="feed-{{ key }}">{{ feed.title }}</h3>
+        <a class="button" href="{{ feed.webcal_url }}" aria-describedby="child-{{ child }} feed-{{ key }}">{{ t.subscribe }}</a>
+        <label for="url-{{ key }}">{{ t.https_label }}</label>
+        <div class="row">
+          <input id="url-{{ key }}" type="text" readonly spellcheck="false" translate="no" value="{{ feed.https_url }}" aria-describedby="child-{{ child }} feed-{{ key }}">
+          <button type="button" data-copy="url-{{ key }}" aria-describedby="child-{{ child }} feed-{{ key }}" hidden>{{ t.copy }}</button>
+        </div>
+        <details>
+          <summary aria-describedby="child-{{ child }} feed-{{ key }}">{{ t.qr }}</summary>
+          <div class="qr" role="img" aria-label="{{ t.qr_name }}: {{ name }}, {{ feed.title }}">{{ feed.qr }}</div>
+          <p class="muted">{{ t.qr_hint }}</p>
+        </details>
+      </li>
+    {%- endfor %}
+    </ul>
+  </section>
+  {%- else %}
+  <p class="card">{{ t.no_children }}</p>
+  {%- endfor %}
+  <section aria-labelledby="filters">
+    <h2 id="filters">{{ t.filters_title }}</h2>
+    <p>{{ t.filters_intro }} <code>{{ first_separator }}</code>. {{ t.filters_join }} <code>&amp;</code>.</p>
+    <dl>
+    {%- for text in (t.filter_types, t.filter_subjects, t.filter_cancelled, t.filter_reminder, t.filter_lang) %}
+      <dt><code>{{ filter_examples[loop.index0] }}</code></dt>
+      <dd>{{ text }}</dd>
+    {%- endfor %}
+    </dl>
+  </section>
+  <p id="copy-status" role="status" data-copied="{{ t.copied }}" data-failed="{{ t.copy_failed }}"></p>
+  <script>{{ script }}</script>
+{%- endif %}
+</main>
+</body>
+</html>

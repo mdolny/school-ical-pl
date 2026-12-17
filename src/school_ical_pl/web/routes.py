@@ -2,7 +2,7 @@
 
 `/feeds/<feed_id>/<kind>.ics` is the canonical address of a feed; `/<login>/<kind>.ics` is the old
 one, kept as an alias. A feed takes its link token (see `links`); `/` and the `/health` details take
-ACCESS_TOKEN.
+ACCESS_TOKEN. The subscribe page checks its own sign-in (see `subscribe`).
 """
 
 import hashlib
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode
 
-from flask import Blueprint, Response, abort, current_app, jsonify, request
+from flask import Blueprint, Response, abort, jsonify, request
 from flask.typing import ResponseReturnValue
 from werkzeug.datastructures import MultiDict
 
@@ -23,20 +23,12 @@ from school_ical_pl.filters import FeedFilter, FilterError, parse_filter
 from school_ical_pl.links import child_ref, feed_id, feed_token, token_matches
 from school_ical_pl.models import FeedCache
 from school_ical_pl.portal import Runtime, ensure_ready
+from school_ical_pl.web import subscribe
+from school_ical_pl.web.runtime import multithreaded, runtime
 
 log = logging.getLogger(__name__)
 
 bp = Blueprint("school_ical_pl", __name__)
-
-
-def _runtime() -> Runtime:
-    rt: Runtime = current_app.extensions["school_ical_pl"]
-    return rt
-
-
-def _multithreaded() -> bool:
-    """Whether the server can refresh in the background; one sync worker refreshes inline."""
-    return bool(request.environ.get("wsgi.multithread"))
 
 
 def _last_good(rt: Runtime, cache: FeedCache | None) -> tuple[bytes, float] | None:
@@ -69,11 +61,13 @@ def _expected_token(settings: Settings) -> str:
 
 @bp.before_app_request
 def _check_token() -> None:
-    settings = _runtime().settings
+    settings = runtime().settings
     if not settings.access_token:
         return  # token not configured, allow all (REQUIRE_AUTH=false only)
     if request.path == "/health":
         return  # health endpoint stays open for monitoring
+    if request.blueprint == subscribe.NAME:
+        return  # never takes a token from the URL; it has its own check
     token = _given_token()
     if not token or not token_matches(token, _expected_token(settings)):
         abort(401)
@@ -103,9 +97,9 @@ def _index_entry(settings: Settings, login: str, name: str) -> dict[str, str]:
 
 @bp.route("/")
 def index() -> ResponseReturnValue:
-    rt = _runtime()
+    rt = runtime()
     try:
-        ensure_ready(rt, background=_multithreaded())
+        ensure_ready(rt, background=multithreaded())
     except Exception:
         log.exception("Startup failed")
         return jsonify({"error": "Service temporarily unavailable"}), 503
@@ -173,7 +167,7 @@ def _requested_filter(kind: str) -> FeedFilter:
     except UnicodeDecodeError:
         raise FilterError("query") from None
     pairs = parse_qsl(query, keep_blank_values=True, errors="replace")
-    default_lang = _runtime().settings.feed_lang
+    default_lang = runtime().settings.feed_lang
     return parse_filter(MultiDict(pairs), kind, default_lang)
 
 
@@ -191,8 +185,8 @@ def _serve_feed(
         feed_filter = _requested_filter(kind)
     except FilterError as e:
         return Response(f"Invalid filter: {e}", status=400)
-    rt = _runtime()
-    background = _multithreaded()
+    rt = runtime()
+    background = multithreaded()
     # Made first, so that its time budget covers the login and the child list as well.
     reading = Reading(rt.cache, background=background)
     try:
@@ -288,7 +282,7 @@ def _diagnostics(rt: Runtime) -> dict[str, object]:
 
 @bp.route("/health")
 def health() -> ResponseReturnValue:
-    rt = _runtime()
+    rt = runtime()
     # Public health check — minimal info only.
     # Detailed diagnostics require a valid token.
     token = _given_token()

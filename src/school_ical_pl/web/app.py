@@ -8,6 +8,7 @@ from flask import Flask
 
 from school_ical_pl.config import Settings
 from school_ical_pl.portal import Runtime, ensure_ready, portal_auth
+from school_ical_pl.web import subscribe
 from school_ical_pl.web.routes import bp
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ def create_app(
     app = Flask("school_ical_pl")
     app.extensions["school_ical_pl"] = Runtime(settings=settings, clock=clock)
     app.register_blueprint(bp)
+    app.register_blueprint(subscribe.bp)
     return app
 
 

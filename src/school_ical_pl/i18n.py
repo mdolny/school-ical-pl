@@ -1,4 +1,4 @@
-"""The words the feeds add, in Polish and English (AC6.2).
+"""The words the feeds and the subscribe page add, in Polish and English (AC6.2).
 
 What Librus sends is never translated: subjects, teachers, topics, contents and the names of free
 days. A homework category is one of those too, except that in English an exam or a quiz is called by
@@ -86,3 +86,164 @@ _LABELS = {
 def labels(language: str) -> Labels:
     """The labels of a language in `LANGUAGES`."""
     return _LABELS[language]
+
+
+@dataclass(frozen=True)
+class PageLabels:
+    """The words of the subscribe page."""
+
+    title: str
+    skip_to_content: str
+    language: str
+    token_label: str
+    token_hint: str
+    token_wrong: str
+    sign_in: str
+    intro: str
+    calendar_feed: str
+    events_feed: str
+    homework_feed: str
+    subscribe: str
+    https_label: str
+    copy: str
+    copied: str
+    copy_failed: str
+    qr: str
+    qr_name: str
+    qr_hint: str
+    google_hint: str
+    no_children: str
+    unavailable: str
+    retry: str
+    shared_mode: str
+    filters_title: str
+    filters_intro: str  # followed by the character a filter starts with
+    filters_join: str  # followed by the character between two filters
+    filter_types: str
+    filter_subjects: str
+    filter_cancelled: str
+    filter_reminder: str
+    filter_lang: str
+
+
+_PAGE_LABELS = {
+    PL: PageLabels(
+        title="Kalendarze szkolne",
+        skip_to_content="Przejdź do treści",
+        language="Język",
+        token_label="Token dostępu",
+        token_hint=(
+            "Wartość ACCESS_TOKEN z konfiguracji serwera. To nie jest hasło do Librusa."
+        ),
+        token_wrong="Nieprawidłowy token. Sprawdź ACCESS_TOKEN i spróbuj ponownie.",
+        sign_in="Otwórz stronę",
+        intro=(
+            "Wybierz kalendarz i dodaj go na telefonie lub komputerze. Każdy, kto ma "
+            "link, widzi ten kalendarz, więc udostępniaj go tylko zaufanym osobom."
+        ),
+        calendar_feed="Plan lekcji",
+        events_feed="Sprawdziany i wydarzenia",
+        homework_feed="Zadania domowe",
+        subscribe="Subskrybuj",
+        https_label="Link HTTPS",
+        copy="Kopiuj link",
+        copied="Link skopiowany.",
+        copy_failed="Nie udało się skopiować. Link jest zaznaczony, skopiuj go ręcznie.",
+        qr="Pokaż kod QR",
+        qr_name="Kod QR do subskrypcji",
+        qr_hint="Zeskanuj aparatem telefonu, aby dodać ten kalendarz.",
+        google_hint=(
+            "Kalendarz Google: na komputerze wybierz „Inne kalendarze”, potem "
+            "„Z adresu URL”, i wklej link HTTPS."
+        ),
+        no_children="Na tym koncie nie ma dzieci.",
+        unavailable="Librus jest teraz niedostępny. Spróbuj ponownie za kilka minut.",
+        retry="Spróbuj ponownie",
+        shared_mode=(
+            "Linki są ukryte, bo serwer ma FEED_TOKENS_MODE=shared i każdy link "
+            "zawierałby token administratora. Ustaw FEED_TOKENS_MODE=per-feed, aby je "
+            "zobaczyć. Dotychczasowe subskrypcje trzeba będzie wtedy dodać od nowa."
+        ),
+        filters_title="Filtry (opcjonalnie)",
+        filters_intro="Dopisz filtr na końcu linku HTTPS, zaczynając od znaku",
+        filters_join="Kolejne filtry łącz znakiem",
+        filter_types=(
+            "Tylko wybrane rodzaje: exam, quiz, other, meeting, freeday. Dla kalendarza "
+            "sprawdzianów i wydarzeń."
+        ),
+        filter_subjects=(
+            "Tylko wybrane przedmioty, z nazwami jak w Librusie (spację zapisz jako "
+            "%20). Dla wszystkich kalendarzy."
+        ),
+        filter_cancelled=(
+            "Odwołane lekcje: hide (ukryte), show (widoczne) lub strike (przekreślone). "
+            "Dla planu lekcji."
+        ),
+        filter_reminder=(
+            "Przypomnienie dzień wcześniej o 18:00. Dla sprawdzianów i wydarzeń oraz "
+            "zadań domowych."
+        ),
+        filter_lang=(
+            "Język słów dodawanych w kalendarzu: pl lub en. Dla wszystkich kalendarzy."
+        ),
+    ),
+    EN: PageLabels(
+        title="School calendars",
+        skip_to_content="Skip to content",
+        language="Language",
+        token_label="Access token",
+        token_hint=(
+            "The ACCESS_TOKEN value from the server configuration. It is not your Librus "
+            "password."
+        ),
+        token_wrong="Wrong token. Check ACCESS_TOKEN and try again.",
+        sign_in="Open the page",
+        intro=(
+            "Pick a calendar and add it on your phone or computer. Anyone who has a link "
+            "can see that calendar, so share it only with people you trust."
+        ),
+        calendar_feed="Lessons",
+        events_feed="Exams and events",
+        homework_feed="Homework",
+        subscribe="Subscribe",
+        https_label="HTTPS link",
+        copy="Copy link",
+        copied="Link copied.",
+        copy_failed="Could not copy. The link is selected, so copy it by hand.",
+        qr="Show QR code",
+        qr_name="QR code to subscribe",
+        qr_hint="Scan it with your phone camera to add this calendar.",
+        google_hint=(
+            "Google Calendar: on a computer, choose “Other calendars”, then “From URL”, "
+            "and paste the HTTPS link."
+        ),
+        no_children="This account has no children.",
+        unavailable="Librus is not available right now. Try again in a few minutes.",
+        retry="Try again",
+        shared_mode=(
+            "Links are hidden because the server has FEED_TOKENS_MODE=shared, so every "
+            "link would hold the admin token. Set FEED_TOKENS_MODE=per-feed to see them. "
+            "You will then have to add your current subscriptions again."
+        ),
+        filters_title="Filters (optional)",
+        filters_intro="Add a filter to the end of the HTTPS link, starting with",
+        filters_join="Join more filters with",
+        filter_types=(
+            "Only these kinds: exam, quiz, other, meeting, freeday. For exams and events."
+        ),
+        filter_subjects=(
+            "Only these subjects, named as in Librus (write a space as %20). For all "
+            "calendars."
+        ),
+        filter_cancelled="Cancelled lessons: hide, show or strike. For lessons.",
+        filter_reminder=(
+            "A reminder the day before at 18:00. For exams and events, and homework."
+        ),
+        filter_lang="The language of the words the calendar adds: pl or en. For all.",
+    ),
+}
+
+
+def page_labels(language: str) -> PageLabels:
+    """The subscribe page's words in a language in `LANGUAGES`."""
+    return _PAGE_LABELS[language]
