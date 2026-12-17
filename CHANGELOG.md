@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Link builder on `/subscribe`: choose a child, a calendar and its filters, and get the link and
+  QR code, without JavaScript. It replaces the list of hand-typed filters on the page.
+
 ## 1.0.0 - 2026-12-17
 
 First release, published as a multi-arch image (amd64, arm64) at `ghcr.io/mdolny/school-ical-pl`.
@@ -11,8 +16,6 @@ First release, published as a multi-arch image (amd64, arm64) at `ghcr.io/mdolny
 - Subscribe page at `/subscribe`: each child's feeds as `webcal://` and `http(s)://` links and QR
   codes, in Polish or English (`?lang=`). Sign in with `ACCESS_TOKEN`, in the form or as
   `Authorization: Bearer`. With `FEED_TOKENS_MODE=shared` the links hold `ACCESS_TOKEN`.
-- Link builder on `/subscribe`: choose a child, a calendar and its filters, and get the link and
-  QR code, without JavaScript. It replaces the list of hand-typed filters on the page.
 - `PUBLIC_URL`: the address the subscribe page builds its links from.
 - English feed labels: `lang=en` on a feed URL, or `FEED_LANG=en` as the default. Polish stays the
   default and its output is unchanged. Names that Librus sends are not translated.
