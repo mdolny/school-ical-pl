@@ -30,7 +30,12 @@ from werkzeug.datastructures import MultiDict
 from school_ical_pl.api import subject_names
 from school_ical_pl.cache import Reading
 from school_ical_pl.config import SHARED, Settings
-from school_ical_pl.filters import APPLIES, MAX_SUBJECTS, FilterError
+from school_ical_pl.filters import (
+    APPLIES,
+    CANCELLED_MODES,
+    MAX_SUBJECTS,
+    FilterError,
+)
 from school_ical_pl.i18n import LANGUAGES, PageLabels, page_labels
 from school_ical_pl.links import (
     feed_id,
@@ -41,7 +46,6 @@ from school_ical_pl.links import (
 )
 from school_ical_pl.portal import Runtime, ensure_ready
 from school_ical_pl.web.builder import (
-    CANCELLED_ORDER,
     MAX_LINK_LENGTH,
     TYPE_ORDER,
     Choices,
@@ -297,7 +301,7 @@ def page() -> ResponseReturnValue:
         builder=builder,
         page_path=_page_path(),
         type_order=TYPE_ORDER,
-        cancelled_order=CANCELLED_ORDER,
+        cancelled_modes=CANCELLED_MODES,
         max_subjects=MAX_SUBJECTS,
         scheme=scheme.upper(),
         insecure=scheme == "http",

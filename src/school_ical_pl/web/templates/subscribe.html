@@ -132,7 +132,7 @@
       {%- if builder.kind == "calendar" %}
       <fieldset>
         <legend>{{ t.builder_cancelled }}</legend>
-        {%- for value in cancelled_order %}
+        {%- for value in cancelled_modes %}
         <label class="choice"><input type="radio" name="cancelled" value="{{ value }}"{% if value == c.cancelled %} checked{% endif %}> {{ t.cancelled_names[value] }}</label>
         {%- endfor %}
       </fieldset>

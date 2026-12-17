@@ -17,7 +17,10 @@ from test_subscribe_page import (
     _client,
 )
 
+from school_ical_pl.filters import CANCELLED_MODES, TYPES
+from school_ical_pl.i18n import LANGUAGES, page_labels
 from school_ical_pl.links import feed_id, feed_path, feed_token
+from school_ical_pl.web.builder import TYPE_ORDER
 
 ORIGIN = "http://localhost"
 OPTIONS = {
@@ -126,6 +129,42 @@ def test_names_a_link_cannot_carry_are_left_out(clock, librus):
     librus.add_api("Subjects", json={"Subjects": subjects})
 
     assert _subjects(_open(_client(clock))) == ["Chemia", "Fizyka"]
+
+
+def test_the_form_has_exactly_the_values_the_filters_take():
+    assert sorted(TYPE_ORDER) == sorted(TYPES)
+    for lang in LANGUAGES:
+        labels = page_labels(lang)
+        assert set(labels.type_names) == TYPES
+        assert set(labels.cancelled_names) == set(CANCELLED_MODES)
+
+
+HOSTILE = """<script>"&'</script>"""
+
+
+@pytest.mark.usefixtures("frozen_time")
+@pytest.mark.parametrize("kind", OPTIONS)
+def test_a_hostile_subject_name_is_escaped_and_its_link_works(clock, librus, kind):
+    librus.add_all()
+    librus.mock.remove(responses.GET, f"{API}/Subjects")
+    subjects = [{"Id": 101, "Name": HOSTILE}, {"Id": 102, "Name": "Język polski"}]
+    librus.add_api("Subjects", json={"Subjects": subjects})
+    client = _client(clock)
+
+    response = _open(client, kind, subject=HOSTILE, make=True)
+
+    assert response.status_code == 200
+    assert HOSTILE in _subjects(response)
+    assert '<script>"' not in response.text
+    assert response.text.count("<script>") == 1  # the page's own
+    link = _built(response)
+    assert link == _plain(client, kind) + f"&subjects={quote(HOSTILE, safe='')}"
+    feed = client.get(link.removeprefix(ORIGIN))
+    assert feed.status_code == 200
+    if kind == "events":
+        text = feed.data.replace(b"\r\n ", b"").decode()
+        assert "Ułamki zwykłe" in text  # subject 101
+        assert "Lektura" not in text  # subject 102
 
 
 @pytest.mark.parametrize("kind", OPTIONS)

@@ -137,6 +137,8 @@ The links point to `PUBLIC_URL`, or else to the address the page was opened on.
 entry types, subjects, cancelled lessons, a reminder and the calendar's language (see
 [Filters and reminders](#filters-and-reminders)). The page gives the link and its QR code. It needs
 no JavaScript. A subject whose name has a comma cannot be named in a link, so it is not offered.
+The chosen options, subject names included, are part of the page address and of the feed URL, so
+server logs and browser history show them.
 
 **Behind a reverse proxy, set `PUBLIC_URL`** to the address people use, including its path, for
 example `https://example.com/cal`. The proxy may strip that path before it reaches the service.

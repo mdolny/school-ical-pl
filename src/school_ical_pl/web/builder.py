@@ -17,15 +17,12 @@ from school_ical_pl.filters import (
     MEETING,
     OTHER,
     QUIZ,
-    SHOW,
-    STRIKE,
     FilterError,
     normalise,
     parse_filter,
 )
 
 TYPE_ORDER = (EXAM, QUIZ, OTHER, MEETING, FREEDAY)
-CANCELLED_ORDER = (HIDE, SHOW, STRIKE)
 DEFAULT_TIME = "18:00"
 # Below what gunicorn accepts in a request line (4094) and what a QR code holds.
 MAX_LINK_LENGTH = 2000
