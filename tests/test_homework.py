@@ -535,7 +535,6 @@ def _with_note(librus, item=NOTE, **lessons):
             }
         },
         {"json": _lessons((999, 101))},
-        {"json": _lessons((301, 999))},
     ],
 )
 def test_homework_stays_without_a_subject_when_the_lesson_does_not_give_one(
@@ -546,7 +545,30 @@ def test_homework_stays_without_a_subject_when_the_lesson_does_not_give_one(
 
     assert _summaries(_get(client)) == ["[Zadanie] T"]
     assert "1 assignment(s)" in caplog.text
+    assert "the Lessons lookup did not give one" in caplog.text
+    assert "the Subjects lookup did not give one" not in caplog.text
     assert "PORTAL_CHANGED Lessons" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "subjects",
+    [
+        {"status": 403},
+        {"status": 500},
+        {"json": {"Subjects": [{"Id": 999, "Name": "Inny"}]}},
+    ],
+)
+def test_the_warning_names_subjects_when_the_lesson_was_found(
+    subjects, client, librus, caplog
+):
+    librus.add_api("Subjects", **subjects)
+    librus.add_api("Users", "api/users.json")
+    _with_note(librus, json=_lessons((301, 101)))
+
+    assert _summaries(_get(client)) == ["[Zadanie] T"]
+    assert "1 assignment(s)" in caplog.text
+    assert "the Subjects lookup did not give one" in caplog.text
+    assert "the Lessons lookup did not give one" not in caplog.text
 
 
 def test_a_new_lesson_is_looked_up_again(client, librus):

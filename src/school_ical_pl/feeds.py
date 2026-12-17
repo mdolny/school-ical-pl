@@ -496,6 +496,21 @@ def _with_lesson_subject(
     return replace(homework, subject_id=subject_id)
 
 
+def _log_unnamed(ref: str, named: list[Homework], by_lesson: Table[int]) -> None:
+    """Count the assignments left without a subject, by the lookup that did not give one."""
+    lesson_ids = [
+        x.lesson_id for x in named if x.subject_id is None and x.lesson_id is not None
+    ]
+    no_lesson = sum(i not in by_lesson for i in lesson_ids)
+    no_name = len(lesson_ids) - no_lesson
+    for count, lookup in ((no_lesson, "Lessons"), (no_name, "Subjects")):
+        if count:
+            log.warning(
+                f"{count} assignment(s) of {ref} are shown without a subject: "
+                f"the {lookup} lookup did not give one"
+            )
+
+
 def _with_subjects(
     rt: Runtime, login: str, reading: Reading, assignments: list[Homework]
 ) -> tuple[list[Homework], Lookups]:
@@ -511,13 +526,7 @@ def _with_subjects(
     subject_ids += [by_lesson.get(i) for i in lesson_ids]
     lookups = complete_lookups(rt, login, reading, lookups, subject_ids=subject_ids)
     named = [_with_lesson_subject(x, by_lesson, lookups.subjects) for x in assignments]
-    unnamed = sum(x.subject_id is None and x.lesson_id is not None for x in named)
-    if unnamed:
-        ref = child_ref(rt.settings, login)
-        log.warning(
-            f"{unnamed} assignment(s) of {ref} are shown without a subject: "
-            "the lesson lookup did not give one"
-        )
+    _log_unnamed(child_ref(rt.settings, login), named, by_lesson)
     return named, lookups
 
 
