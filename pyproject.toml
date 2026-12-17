@@ -2,7 +2,7 @@
 # (the Docker image installs only that file). The code is the school_ical_pl package under src/;
 # `pip install -e .` makes it importable for development, the image puts src/ on PYTHONPATH.
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

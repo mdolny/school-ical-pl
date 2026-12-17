@@ -5,7 +5,7 @@ reminders.
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from icalendar import Alarm, Calendar, Event
+from icalendar import Alarm, Calendar, Event, vText
 
 from school_ical_pl import __version__
 
@@ -15,8 +15,10 @@ def new_calendar(title: str, child_name: str, tz: ZoneInfo) -> Calendar:
     cal = Calendar()
     cal.add("prodid", f"-//school-ical-pl//{__version__}//EN")
     cal.add("version", "2.0")
-    cal.add("X-WR-CALNAME", f"{title} - {child_name}")
-    cal.add("NAME", f"{title} - {child_name}")
+    # As a plain str, icalendar would write these two unescaped.
+    name = vText(f"{title} - {child_name}")
+    cal.add("X-WR-CALNAME", name)
+    cal.add("NAME", name)
     cal.add("X-WR-TIMEZONE", tz.key)
     cal.add("CALSCALE", "GREGORIAN")
     cal.add("METHOD", "PUBLISH")
@@ -42,7 +44,9 @@ def add_reminder(event: Event, days_before: int, at: time, tz: ZoneInfo) -> Even
     The trigger is that instant in UTC. A duration from the start would be off by an hour when a
     calendar app counts its days across a clock change.
     """
-    start = event["dtstart"].dt
+    start = event.DTSTART
+    if start is None:
+        raise KeyError("DTSTART")
     day = start.date() if isinstance(start, datetime) else start
     ring = datetime.combine(day - timedelta(days=days_before), at, tz)
     alarm = Alarm()

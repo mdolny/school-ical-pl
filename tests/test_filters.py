@@ -386,6 +386,14 @@ def test_the_reminder_rings_at_the_local_time_whatever_the_clocks_did(
     ]
 
 
+def test_a_reminder_needs_a_start():
+    event = Event()
+    event.add("summary", "x")
+
+    with pytest.raises(KeyError, match="DTSTART"):
+        add_reminder(event, 1, time(18), WARSAW)
+
+
 # --- Caching, ETag and links ----------------------------------------------------------------------
 
 

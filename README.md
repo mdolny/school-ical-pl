@@ -179,6 +179,9 @@ Add these to a feed URL, after the token, joined with `&`:
 For example `…/events.ics?token=<TOKEN>&types=exam,quiz&reminder=1d@18:00`. An invalid value, a
 repeated parameter or one the feed does not take gets 400. Other parameters are ignored.
 
+Percent-encode every non-ASCII character in a feed URL: write `subjects=J%C4%99zyk%20polski` for
+*Język polski*. The server rejects an unencoded one with 400.
+
 - A filtered link is not a restriction: whoever has it can change or remove the filters.
 - Each calendar app decides whether to ring for reminders in a subscribed calendar (not tried with
   any app).
