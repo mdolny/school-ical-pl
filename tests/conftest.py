@@ -202,6 +202,7 @@ class Librus:
 
     def add_homework(self) -> None:
         self.add_api("HomeWorkAssignments", "api/homework_assignments.json")
+        self.add_api("Lessons", "api/lessons.json")
 
     def add_timetable(self, **kwargs) -> None:
         for week in WEEK_STARTS:

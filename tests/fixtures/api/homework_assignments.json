@@ -3,20 +3,23 @@
     {
       "Id": 9001,
       "Teacher": {
-        "Id": 201
-      },
-      "Subject": {
-        "Id": 101
+        "Id": 201,
+        "Url": "https://api.librus.pl/2.0/Users/201"
       },
       "Date": "2026-03-02",
       "DueDate": "2026-03-09",
       "Topic": "Zadania ze strony 42",
-      "Text": "Rozwiąż zadania od pierwszego do czwartego."
+      "Text": "Rozwiąż zadania od pierwszego do czwartego.",
+      "Lesson": {
+        "Id": 301,
+        "Url": "https://api.librus.pl/2.0/Lessons/301"
+      }
     },
     {
       "Id": 9002,
       "Teacher": {
-        "Id": 203
+        "Id": 203,
+        "Url": "https://api.librus.pl/2.0/Users/203"
       },
       "Date": "2026-03-03",
       "DueDate": "2026-03-11",
@@ -26,33 +29,38 @@
     {
       "Id": 9003,
       "Teacher": {
-        "Id": 202
-      },
-      "Subject": {
-        "Id": 102
+        "Id": 202,
+        "Url": "https://api.librus.pl/2.0/Users/202"
       },
       "Date": "2026-03-04",
       "DueDate": "2026-03-06",
       "Topic": "Notatka z lektury",
-      "Text": null
+      "Text": null,
+      "Lesson": {
+        "Id": 302,
+        "Url": "https://api.librus.pl/2.0/Lessons/302"
+      }
     },
     {
       "Id": 9004,
       "Teacher": {
-        "Id": 201
-      },
-      "Subject": {
-        "Id": 101
+        "Id": 201,
+        "Url": "https://api.librus.pl/2.0/Users/201"
       },
       "Date": "2026-03-04",
       "DueDate": "2026-05-20",
       "Topic": "Poza oknem",
-      "Text": "Za daleko w przyszłości."
+      "Text": "Za daleko w przyszłości.",
+      "Lesson": {
+        "Id": 301,
+        "Url": "https://api.librus.pl/2.0/Lessons/301"
+      }
     },
     {
       "Id": 9005,
       "Teacher": {
-        "Id": 201
+        "Id": 201,
+        "Url": "https://api.librus.pl/2.0/Users/201"
       },
       "Date": "2026-03-04",
       "Topic": "Bez terminu",

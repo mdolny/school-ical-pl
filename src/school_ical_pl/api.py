@@ -17,7 +17,12 @@ from school_ical_pl.errors import (
 )
 from school_ical_pl.links import child_ref
 from school_ical_pl.models import JsonObject, Lookups
-from school_ical_pl.parse import parse_hw_categories, parse_subjects, parse_users
+from school_ical_pl.parse import (
+    parse_hw_categories,
+    parse_lesson_subjects,
+    parse_subjects,
+    parse_users,
+)
 from school_ical_pl.portal import Runtime, get_api_token, renew_api_token
 
 log = logging.getLogger(__name__)
@@ -48,19 +53,20 @@ def api_get(rt: Runtime, login: str, endpoint: str) -> JsonObject:
     return json_object(resp, what)
 
 
-type Names = dict[int | None, str]
+type Table[V] = dict[int | None, V]
+type Names = Table[str]
 
 
-def _loader(
+def _loader[V](
     rt: Runtime,
     login: str,
     endpoint: str,
     label: str,
-    parse: Callable[[JsonObject], Names],
-) -> Callable[[], Names]:
+    parse: Callable[[JsonObject], Table[V]],
+) -> Callable[[], Table[V]]:
     """What fetches one lookup table; one the school does not offer (403/404) is empty."""
 
-    def load() -> Names:
+    def load() -> Table[V]:
         try:
             table = parse(api_get(rt, login, endpoint))
         except FeatureUnavailable as e:
@@ -73,14 +79,14 @@ def _loader(
     return load
 
 
-def _lookup(
+def _lookup[V](
     rt: Runtime,
     login: str,
     reading: Reading,
     endpoint: str,
     label: str,
-    parse: Callable[[JsonObject], Names],
-) -> Names:
+    parse: Callable[[JsonObject], Table[V]],
+) -> Table[V]:
     """One lookup table, cached. A table that cannot be loaded is empty and is not cached, so the
     next request tries again; one the school does not offer (403/404) is cached as empty.
     """
@@ -93,19 +99,22 @@ def _lookup(
         return {}
 
 
-def _completed(
+def _completed[V](
     rt: Runtime,
     login: str,
     reading: Reading,
     endpoint: str,
     label: str,
-    parse: Callable[[JsonObject], Names],
-    table: Names,
+    parse: Callable[[JsonObject], Table[V]],
+    table: Table[V],
     used: Iterable[int | None],
-) -> Names:
+    *,
+    alarm: bool = True,
+) -> Table[V]:
     """`table`, fetched anew when it lacks an id that entries use: something was added since.
 
-    An id that the new table lacks too is logged and not asked for again. An empty table is a
+    An id that the new table lacks too is not asked for again, and is logged when `alarm` is set
+    (the caller reports it otherwise). An empty table is a
     lookup that failed or is not offered, not a missing id, so it is left as it is.
     """
     tried = rt.state.lookups_tried
@@ -123,6 +132,7 @@ def _completed(
     still = new - table.keys()
     if still:
         tried.update((login, endpoint, i) for i in still)
+    if still and alarm:
         log.warning(
             f"PORTAL_CHANGED {endpoint}: {len(still)} id(s) that entries use are not "
             f"listed for {ref}"
@@ -182,4 +192,18 @@ def get_lookups(
         )
         if categories
         else {},
+    )
+
+
+def lesson_subjects(
+    rt: Runtime, login: str, reading: Reading, lesson_ids: Iterable[int]
+) -> Table[int]:
+    """Lesson id -> subject id, cached like the name tables; empty when it cannot be loaded.
+
+    A lesson that is not listed is no alarm: the caller counts what stays without a subject.
+    """
+    endpoint, label, parse = "Lessons", "lessons", parse_lesson_subjects
+    table = _lookup(rt, login, reading, endpoint, label, parse)
+    return _completed(
+        rt, login, reading, endpoint, label, parse, table, lesson_ids, alarm=False
     )

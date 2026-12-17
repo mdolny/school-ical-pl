@@ -92,9 +92,16 @@ def _content_id(*parts: object) -> str:
     return "h" + hashlib.sha1(content.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
+def _ref_id(item: JsonObject, key: str) -> int | None:
+    """The id in an `{Id, Url}` reference; None for anything else."""
+    ref = item.get(key)
+    value = ref.get("Id") if isinstance(ref, dict) else None
+    return value if isinstance(value, int) else None
+
+
 def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework]:
-    """The assignments due inside the window. The endpoint has not been seen live, so every field
-    but the due date may be missing or null.
+    """The assignments due inside the window. Every field but the due date may be missing or null.
+    A live answer (seen once) named a lesson and no subject.
     """
     assignments: list[Homework] = []
     repeats: Counter[str] = Counter()
@@ -106,9 +113,10 @@ def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework
         text = _newlines(str(item.get("Text") or "").strip())
         subject_id = (item.get("Subject") or {}).get("Id")
         teacher_id = (item.get("Teacher") or {}).get("Id")
+        lesson_id = _ref_id(item, "Lesson")
         item_id = item.get("Id")
         if item_id is None:
-            item_id = _content_id(due, topic, text, subject_id, teacher_id)
+            item_id = _content_id(due, topic, text, subject_id, teacher_id, lesson_id)
             repeats[item_id] += 1
             if repeats[item_id] > 1:  # nothing else tells the two apart
                 item_id = f"{item_id}-{repeats[item_id]}"
@@ -120,6 +128,7 @@ def parse_homework(items: Iterable[JsonObject], window: Window) -> list[Homework
                 text=text,
                 subject_id=subject_id,
                 teacher_id=teacher_id,
+                lesson_id=lesson_id,
             )
         )
     return assignments
@@ -198,6 +207,17 @@ def parse_timetable(timetable: JsonObject) -> list[Lesson]:
 
 def parse_subjects(data: JsonObject) -> dict[int | None, str]:
     return {s["Id"]: _newlines(s.get("Name", "?")) for s in data.get("Subjects", [])}
+
+
+def parse_lesson_subjects(data: JsonObject) -> dict[int | None, int]:
+    """Lesson id -> subject id (`Lessons`), for the entries that have both."""
+    entries = (x for x in data.get("Lessons") or [] if isinstance(x, dict))
+    pairs = ((_ref_id({"Lesson": x}, "Lesson"), _ref_id(x, "Subject")) for x in entries)
+    return {
+        lesson: subject
+        for lesson, subject in pairs
+        if lesson is not None and subject is not None
+    }
 
 
 def parse_users(data: JsonObject) -> dict[int | None, str]:

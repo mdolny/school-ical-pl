@@ -1,0 +1,40 @@
+{
+  "Lessons": [
+    {
+      "Id": 301,
+      "Teacher": {
+        "Id": 201
+      },
+      "Subject": {
+        "Id": 101
+      },
+      "Class": {
+        "Id": 1
+      }
+    },
+    {
+      "Id": 302,
+      "Teacher": {
+        "Id": 202
+      },
+      "Subject": {
+        "Id": 102
+      },
+      "Class": {
+        "Id": 1
+      }
+    },
+    {
+      "Id": 304,
+      "Teacher": {
+        "Id": 203
+      },
+      "Subject": {
+        "Id": 103
+      },
+      "Class": {
+        "Id": 1
+      }
+    }
+  ]
+}

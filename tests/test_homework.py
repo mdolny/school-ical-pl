@@ -4,6 +4,7 @@ import dataclasses
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+import requests
 import time_machine
 from conftest import API, FROZEN_NOW, LOGIN, TEST_SETTINGS, auth
 from icalendar import Calendar
@@ -116,6 +117,7 @@ def test_the_list_is_cached_and_shared_by_filtered_feeds(client, librus):
 
     assert librus.calls_to(ENDPOINT) == 1
     assert librus.calls_to("HomeWorks/Categories") == 0
+    assert librus.calls_to("/Lessons") == 1
 
 
 # --- Unavailable (403, 404) -----------------------------------------------------------------------
@@ -214,10 +216,11 @@ def test_subjects_without_subject_names_is_a_503_not_an_emptier_calendar(
     _signed_in(librus)
     librus.add_api("Subjects", status=500)
     librus.add_api("Users", "api/users.json")
-    librus.add_homework()
+    item = {"Id": 1, "DueDate": "2026-03-09", "Subject": {"Id": 101}}
+    librus.add_api(ENDPOINT, json={ENDPOINT: [item]})
 
     assert _get(client, "subjects=Matematyka").status_code == 503
-    assert len(_events(_get(client))) == 3
+    assert len(_events(_get(client))) == 1
 
 
 def test_a_reminder_rings_before_the_due_date(client, librus):
@@ -453,19 +456,20 @@ def test_line_breaks_in_events_text_become_newlines(client, librus):
     assert b"\r" not in response.data.replace(b"\r\n", b"")
 
 
-@pytest.mark.parametrize("ref", ["Subject", "Teacher"])
+@pytest.mark.parametrize("ref", ["Subject", "Teacher", "Lesson"])
 def test_id_less_items_keep_their_uid_when_the_api_reorders_them(ref):
     items = [
         {"DueDate": "2026-03-09", "Topic": "A", ref: {"Id": 1}},
         {"DueDate": "2026-03-09", "Topic": "A", ref: {"Id": 2}},
     ]
     first = {
-        x.subject_id or x.teacher_id: x.id for x in parse_homework(items, ANY_DATE)
+        x.lesson_id or x.subject_id or x.teacher_id: x.id
+        for x in parse_homework(items, ANY_DATE)
     }
 
     again = parse_homework(items[::-1], ANY_DATE)
 
-    assert {x.subject_id or x.teacher_id: x.id for x in again} == first
+    assert {x.lesson_id or x.subject_id or x.teacher_id: x.id for x in again} == first
     assert len(set(first.values())) == 2
 
 
@@ -497,3 +501,94 @@ def test_a_lone_cr_in_a_name_does_not_break_the_feed(kind, client, librus):
 
     assert any("Ma\ntematyka" in s for s in _summaries(response))
     assert b"\r" not in response.data.replace(b"\r\n", b"")
+
+
+# --- The subject through the lesson (AC5.1) ------------------------------------------------------
+
+NOTE = {"Id": 1, "DueDate": "2026-03-09", "Topic": "T", "Lesson": {"Id": 301}}
+
+
+def _lessons(*pairs):
+    return {"Lessons": [{"Id": i, "Subject": {"Id": s}} for i, s in pairs]}
+
+
+def _with_note(librus, item=NOTE, **lessons):
+    _signed_in(librus)
+    librus.add_api(ENDPOINT, json={ENDPOINT: [item]})
+    if lessons:
+        librus.add_api("Lessons", **lessons)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": 403},
+        {"status": 404},
+        {"status": 500},
+        {"body": requests.ConnectionError("down")},
+        {"body": "<html>"},
+        {"json": {}},
+        {"json": {"Lessons": None}},
+        {
+            "json": {
+                "Lessons": ["odd", {"Id": 301}, {"Id": [1], "Subject": {"Id": 101}}]
+            }
+        },
+        {"json": _lessons((999, 101))},
+        {"json": _lessons((301, 999))},
+    ],
+)
+def test_homework_stays_without_a_subject_when_the_lesson_does_not_give_one(
+    answer, client, librus, caplog
+):
+    librus.add_lookups()
+    _with_note(librus, **answer)
+
+    assert _summaries(_get(client)) == ["[Zadanie] T"]
+    assert "1 assignment(s)" in caplog.text
+    assert "PORTAL_CHANGED Lessons" not in caplog.text
+
+
+def test_a_new_lesson_is_looked_up_again(client, librus):
+    librus.add_lookups()
+    _with_note(librus, json=_lessons((999, 101)))
+    librus.add_api("Lessons", json=_lessons((301, 101)))
+
+    assert _summaries(_get(client)) == ["[Zadanie] Matematyka - T"]
+    assert librus.calls_to("/Lessons") == 2
+
+
+@pytest.mark.parametrize(
+    "extra", [{"Subject": {"Id": 101}, "Lesson": {"Id": 301}}, {"Lesson": None}]
+)
+def test_lessons_are_not_asked_for_without_a_need(extra, client, librus):
+    librus.add_lookups()
+    _with_note(librus, {"Id": 1, "DueDate": "2026-03-09", **extra})
+
+    assert _get(client).status_code == 200
+    assert librus.calls_to("/Lessons") == 0
+
+
+@pytest.mark.parametrize("lesson", ["301", 301, [301], {"Id": [301]}, {"Id": "301"}])
+def test_an_odd_lesson_reference_does_not_break_the_feed(lesson, client, librus):
+    librus.add_lookups()
+    _with_note(librus, {**NOTE, "Lesson": lesson})
+
+    assert _summaries(_get(client)) == ["[Zadanie] T"]
+
+
+def test_the_subjects_filter_uses_the_subject_of_the_lesson(client, librus):
+    librus.add_all()
+
+    assert _summaries(_get(client, "subjects=Matematyka")) == [
+        "[Zadanie] Matematyka - Zadania ze strony 42",
+        "[Zadanie] Plakat o lesie",
+    ]
+
+
+def test_a_filter_keeps_homework_when_the_lesson_subject_has_no_name(client, librus):
+    librus.add_api("Subjects", status=500)
+    librus.add_api("Users", "api/users.json")
+    _with_note(librus, json=_lessons((301, 101)))
+
+    assert _summaries(_get(client, "subjects=Biologia")) == ["[Zadanie] T"]

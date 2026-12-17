@@ -8,11 +8,19 @@ upstream is asked only for what is older than its TTL.
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from icalendar import Event as ICalEvent
 
-from school_ical_pl.api import api_get, complete_lookups, get_lookups
+from school_ical_pl.api import (
+    Names,
+    Table,
+    api_get,
+    complete_lookups,
+    get_lookups,
+    lesson_subjects,
+)
 from school_ical_pl.cache import FREE_DAYS_TTL, MAX_STALE_SECONDS, Reading
 from school_ical_pl.calendars import add_reminder, new_calendar, to_ics
 from school_ical_pl.config import Settings
@@ -376,7 +384,7 @@ def get_events_ics(
 # Homework calendar (assignments)
 # ---------------------------------------------------------------------------
 
-# Named by community clients; not verified against a live account.
+# Seen in one live check (2026-12-17). Its items name a lesson (`Lesson.Id`), no subject.
 HOMEWORK_ENDPOINT = "HomeWorkAssignments"
 
 
@@ -472,6 +480,47 @@ def _wanted_homework(
     ]
 
 
+def _with_lesson_subject(
+    homework: Homework, by_lesson: Table[int], subjects: Names
+) -> Homework:
+    """`homework` with the subject of its lesson, when it names none itself.
+
+    Only a subject that has a name is taken over, so the subjects filter never fails or hides an
+    assignment because a lookup did.
+    """
+    if homework.subject_id is not None:
+        return homework
+    subject_id = by_lesson.get(homework.lesson_id)
+    if subject_id not in subjects:
+        return homework
+    return replace(homework, subject_id=subject_id)
+
+
+def _with_subjects(
+    rt: Runtime, login: str, reading: Reading, assignments: list[Homework]
+) -> tuple[list[Homework], Lookups]:
+    """The name tables, and the assignments with the subjects their lessons stand for."""
+    lookups = get_lookups(rt, login, reading, categories=False)
+    lesson_ids = [
+        x.lesson_id
+        for x in assignments
+        if x.subject_id is None and x.lesson_id is not None
+    ]
+    by_lesson = lesson_subjects(rt, login, reading, lesson_ids) if lesson_ids else {}
+    subject_ids = [x.subject_id for x in assignments]
+    subject_ids += [by_lesson.get(i) for i in lesson_ids]
+    lookups = complete_lookups(rt, login, reading, lookups, subject_ids=subject_ids)
+    named = [_with_lesson_subject(x, by_lesson, lookups.subjects) for x in assignments]
+    unnamed = sum(x.subject_id is None and x.lesson_id is not None for x in named)
+    if unnamed:
+        ref = child_ref(rt.settings, login)
+        log.warning(
+            f"{unnamed} assignment(s) of {ref} are shown without a subject: "
+            "the lesson lookup did not give one"
+        )
+    return named, lookups
+
+
 def _homework_events(
     rt: Runtime, login: str, reading: Reading, feed_filter: FeedFilter
 ) -> list[ICalEvent]:
@@ -482,16 +531,10 @@ def _homework_events(
         return [_unavailable_notice(login, settings, words)]
     window = _window(settings)
     in_window = [x for x in assignments if window.contains(x.due)]
-    lookups = complete_lookups(
-        rt,
-        login,
-        reading,
-        get_lookups(rt, login, reading, categories=False),
-        subject_ids=[x.subject_id for x in in_window],
-    )
+    named, lookups = _with_subjects(rt, login, reading, in_window)
     events = [
         _homework_event(x, lookups, login, settings, words)
-        for x in _wanted_homework(in_window, lookups, feed_filter)
+        for x in _wanted_homework(named, lookups, feed_filter)
     ]
     reminder = feed_filter.reminder
     if reminder is None:

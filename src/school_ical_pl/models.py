@@ -59,6 +59,7 @@ class Homework:
     text: str
     subject_id: int | None  # the answer may not name a subject
     teacher_id: int | None
+    lesson_id: int | None = None  # what stands for the subject in the live answer
 
 
 @dataclass(frozen=True)

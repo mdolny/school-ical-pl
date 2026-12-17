@@ -176,9 +176,10 @@ working. Any other failure serves the last good copy or 503, and so does a list 
 due date the app can read (`DueDate`, with or without a time). Skipped entries are counted in the log
 as `PORTAL_CHANGED`.
 
-**Not verified against a live account:** the endpoint (`HomeWorkAssignments`) and its fields come
-from community clients. The list may name no subject; the titles then have the topic only, and the
-`subjects` filter keeps those assignments.
+The list (`HomeWorkAssignments`, seen in one live check) names a lesson, not a subject. The subject
+is found through the lesson list (`Lessons`, **not verified against a live account**: it comes from
+community clients). When that gives no subject, the assignment stays, its title has the topic only,
+and the `subjects` filter keeps it. The log counts such assignments.
 
 ## Event UIDs
 
@@ -203,7 +204,7 @@ knows the parent's email could guess.
 |---|---|
 | Timetables, exams, meetings, homework | `CACHE_TTL_SECONDS` (30 min) |
 | School free days, child list | 24 h |
-| Subject, teacher and category names | 4 h |
+| Subject, teacher and category names, lesson list | 4 h |
 
 Older data is refreshed on the next request, in the background (the image runs one gunicorn worker
 with 4 threads). While Librus cannot be reached the old data is served, for up to 7 days; after that
