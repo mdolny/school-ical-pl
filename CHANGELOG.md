@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-17
+
 ### Added
 
 - Link builder on `/subscribe`: choose a child, a calendar and its filters, and get the link and

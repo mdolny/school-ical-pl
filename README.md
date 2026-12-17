@@ -35,8 +35,8 @@ You need Docker with the Compose plugin. Nothing has to be cloned: the released 
    creates `.env` from the template only if there is none yet, so existing settings are never overwritten:
    ```bash
    mkdir -p school-ical-pl && cd school-ical-pl || exit 1
-   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/docker-compose.yml
-   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/.env.sample
+   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.1.0/docker-compose.yml
+   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.1.0/.env.sample
    cp -n .env.sample .env
    chmod 600 .env
    ```
@@ -64,10 +64,10 @@ proxy in front of it. Then open `/subscribe` or `/?token=<ACCESS_TOKEN>` for the
 
 Released versions are published as a multi-arch image (amd64 and arm64) at
 `ghcr.io/mdolny/school-ical-pl`, tagged `X.Y.Z`, `X.Y`, `X` and `latest`. `docker-compose.yml` uses
-`1.0.0` unless `.env` says otherwise. To pin or change the version, set it in `.env` and pull again:
+`1.1.0` unless `.env` says otherwise. To pin or change the version, set it in `.env` and pull again:
 
 ```bash
-echo 'SCHOOL_ICAL_PL_VERSION=1.0.0' >> .env
+echo 'SCHOOL_ICAL_PL_VERSION=1.1.0' >> .env
 docker compose pull && docker compose up -d
 ```
 
@@ -76,7 +76,7 @@ Without compose (local port only, same hardening as `docker-compose.yml`):
 ```bash
 docker run -d --name school-ical --env-file .env -p 127.0.0.1:8082:8080 \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-  ghcr.io/mdolny/school-ical-pl:1.0.0
+  ghcr.io/mdolny/school-ical-pl:1.1.0
 ```
 
 ### Build from source
