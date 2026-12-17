@@ -23,3 +23,5 @@ docker-compose.yml
 .coverage
 tests
 docs
+scripts
+requirements-dev.lock
