@@ -11,7 +11,7 @@ import logging
 import time
 from dataclasses import dataclass
 from importlib import resources
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit
 
 import segno
 from flask import (
@@ -130,12 +130,29 @@ def _is_https() -> bool:
     return request.is_secure or forwarded.strip().lower() == "https"
 
 
+def _page_path() -> str:
+    """This page as the browser addresses it: below PUBLIC_URL's path when that is set.
+
+    A proxy may strip that path, so the request does not show it.
+    """
+    public_url = runtime().settings.public_url
+    if not public_url:
+        return url_for("subscribe.page")
+    own_path = url_for("subscribe.page").removeprefix(request.script_root)
+    return urlsplit(public_url).path + own_path
+
+
+def _page_url(lang: str) -> str:
+    return f"{_page_path()}?{urlencode({'lang': lang})}"
+
+
 def _render(lang: str, view: str, status: int = 200, **context: object) -> Response:
     body = render_template(
         "subscribe.html",
         t=page_labels(lang),
         lang=lang,
         languages=LANGUAGES,
+        page_url=_page_url,
         view=view,
         style=_STYLE,
         script=_SCRIPT,
@@ -219,7 +236,7 @@ def page() -> ResponseReturnValue:
 def sign_in() -> ResponseReturnValue:
     settings = runtime().settings
     lang = _language(settings)
-    target = url_for("subscribe.page", lang=lang)
+    target = _page_url(lang)
     if not settings.access_token:
         return redirect(target, 303)
     request.max_content_length = MAX_FORM_BYTES
@@ -230,8 +247,9 @@ def sign_in() -> ResponseReturnValue:
         COOKIE,
         session_value(settings, int(time.time()) + SESSION_SECONDS),
         max_age=SESSION_SECONDS,
-        path=url_for("subscribe.page"),
-        secure=_is_https(),
+        path=_page_path(),
+        # PUBLIC_URL may say https when the proxy does not: the cookie follows the links.
+        secure=_is_https() or _base_url(settings).startswith("https://"),
         httponly=True,
         samesite="Strict",
     )

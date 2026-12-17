@@ -499,6 +499,53 @@ def test_public_url_is_where_the_links_point(clock, librus, public_url):
     assert (HTTP_NOTES["pl"] in response.text) == (scheme == "http")
 
 
+# --- Behind a proxy that strips PUBLIC_URL's path -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("public_url", "page_path"),
+    [(f"{HTTPS_HOST}/cal", "/cal/subscribe"), (HTTPS_HOST, "/subscribe")],
+)
+def test_sign_in_stays_under_the_path_of_public_url(
+    clock, librus, public_url, page_path
+):
+    librus.add_all()
+    app = _client(clock, public_url=public_url).application
+    # The proxy hands over /subscribe, so the cookie is passed on by hand.
+    proxied = app.test_client(use_cookies=False)
+
+    form = proxied.get(PAGE)
+
+    assert f'action="{page_path}?lang=pl"' in form.text
+    assert f'href="{page_path}?lang=en"' in form.text
+    signed_in = _sign_in(proxied)
+    assert signed_in.status_code == 303
+    assert signed_in.headers["Location"] == f"{page_path}?lang=pl"
+    cookie, *attributes = signed_in.headers["Set-Cookie"].split("; ")
+    assert f"Path={page_path}" in attributes
+    assert proxied.get(PAGE, headers={"Cookie": cookie}).status_code == 200
+
+
+def test_the_retry_link_stays_under_the_path_of_public_url(clock, librus):
+    librus.add_portal_login(login_status=200)
+    client = _client(clock, public_url=f"{HTTPS_HOST}/cal")
+
+    response = client.get(PAGE, headers=BEARER)
+
+    assert response.status_code == 503
+    assert 'href="/cal/subscribe?lang=pl">Spróbuj ponownie' in response.text
+
+
+@pytest.mark.parametrize(
+    ("public_url", "secure"),
+    [(HTTPS_HOST, True), ("http://192.0.2.7:8082", False)],
+)
+def test_the_cookie_is_as_secure_as_the_links(clock, librus, public_url, secure):
+    cookie = _sign_in(_client(clock, public_url=public_url)).headers["Set-Cookie"]
+
+    assert ("Secure" in cookie.split("; ")) is secure
+
+
 @pytest.mark.parametrize(
     ("given", "expected"),
     [
@@ -523,6 +570,7 @@ def test_public_url_is_read_from_the_environment(given, expected):
         "https://feeds.example/#top",
         "https://feeds.example/a b",
         'https://feeds.example/"><script>',
+        "https://feeds.example//evil.test",
     ],
 )
 def test_a_public_url_that_cannot_be_used_stops_the_start(caplog, given):

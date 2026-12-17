@@ -30,7 +30,7 @@ V1, V2 = "v1", "v2"  # UID_SCHEME
 _REVISION = re.compile(r"([0-9a-f]{32}/(?:calendar|events|homework))=([1-9][0-9]{0,8})")
 # PUBLIC_URL: scheme, host, optional port and path. No user, query or fragment.
 _PUBLIC_URL = re.compile(
-    r"https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?"
+    r"https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?(/[A-Za-z0-9._~%-]+)*"
 )
 
 # --- Librus portal constants (from szkolny-eu reverse engineering) ---

@@ -15,13 +15,13 @@
   <h1>{{ t.title }}</h1>
   <nav aria-label="{{ t.language }}">
     {%- for code in languages %}
-    <a href="{{ url_for('subscribe.page', lang=code) }}" lang="{{ code }}" hreflang="{{ code }}"{% if code == lang %} aria-current="page"{% endif %}>{{ {"pl": "Polski", "en": "English"}[code] }}</a>
+    <a href="{{ page_url(code) }}" lang="{{ code }}" hreflang="{{ code }}"{% if code == lang %} aria-current="page"{% endif %}>{{ {"pl": "Polski", "en": "English"}[code] }}</a>
     {%- endfor %}
   </nav>
 </header>
 <main id="main">
 {%- if view == "sign-in" %}
-  <form class="card" method="post" action="{{ url_for('subscribe.sign_in', lang=lang) }}">
+  <form class="card" method="post" action="{{ page_url(lang) }}">
     <label for="token">{{ t.token_label }}</label>
     <p class="muted" id="token-hint">{{ t.token_hint }}</p>
     <div class="row">
@@ -34,7 +34,7 @@
   </form>
 {%- elif view == "unavailable" %}
   <p class="card error" role="alert">{{ t.unavailable }}</p>
-  <p><a href="{{ url_for('subscribe.page', lang=lang) }}">{{ t.retry }}</a></p>
+  <p><a href="{{ page_url(lang) }}">{{ t.retry }}</a></p>
 {%- else %}
   <p>{{ t.intro }}{% if not shared %} {{ t.share_warning }}{% endif %}</p>
   {%- if shared %}

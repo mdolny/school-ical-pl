@@ -62,8 +62,8 @@ from other devices or calendar services, put an HTTPS reverse proxy in front of 
 | `WEEKS_AHEAD` | `4` | Number of weeks to fetch ahead |
 | `CACHE_TTL_SECONDS` | `1800` | How long timetables, exams and meetings are cached, in seconds. At least 1800 (30 min): a lower value is raised to it. |
 | `ACCESS_TOKEN` | *(required)* | Secret, at least 32 characters. Opens `/` and the `/health` details, and in `shared` mode every feed. Feed ids and per-feed tokens are derived from it, so changing it changes every feed URL. |
-| `PUBLIC_URL` | *(empty)* | The address of the feed links on [`/subscribe`](#subscribe-page): `http(s)://host[:port][/path]`. Set it behind an HTTPS reverse proxy. Empty: the scheme and host the page was opened on. |
-| `FEED_TOKENS_MODE` | `per-feed` | `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. `shared`: every feed URL carries `ACCESS_TOKEN`. |
+| `PUBLIC_URL` | *(empty)* | The address of the feed links on [`/subscribe`](#subscribe-page): `http(s)://host[:port][/path]`. Set it, with its path if it has one, behind a reverse proxy. Empty: the scheme and host the page was opened on. |
+| `FEED_TOKENS_MODE` | `per-feed` | `per-feed`: each feed has its own token, and `ACCESS_TOKEN` opens no feed. `shared` (legacy, will be retired): every feed URL carries `ACCESS_TOKEN`. Use `per-feed`. |
 | `FEED_TOKEN_REVISIONS` | *(empty)* | Revokes single feed links in `per-feed` mode: `<feed_id>/<calendar\|events\|homework>=<n>`, comma-separated. See [Revoking a link](#revoking-a-link). |
 | `REQUIRE_AUTH` | `true` | When `true`, the service refuses to start without `ACCESS_TOKEN`. `false` is for local development only: the service then refuses to listen on anything but loopback (see below). |
 | `UID_DOMAIN` | `school-ical-pl.invalid` | Domain part of event UIDs. Keep it stable once calendars are subscribed: changing it makes calendar apps re-create every event. |
@@ -95,9 +95,15 @@ does (the homework feed's "not available" notice also moves to the current day).
 Open `/subscribe` and enter `ACCESS_TOKEN` (or send it as `Authorization: Bearer`). The page lists
 every child's feeds as links and QR codes, in Polish or English (`?lang=en`).
 
-The links point to `PUBLIC_URL`, or else to the address the page was opened on. Behind a reverse
-proxy that ends TLS, set `PUBLIC_URL` so that the links say `https`. In `shared` mode every link
-and QR code holds `ACCESS_TOKEN`.
+The links point to `PUBLIC_URL`, or else to the address the page was opened on.
+
+**Behind a reverse proxy, set `PUBLIC_URL`** to the address people use, including its path, for
+example `https://example.com/cal`. The proxy may strip that path before it reaches the service.
+Sign in through that address: with an `https` `PUBLIC_URL` the sign-in cookie is `Secure`, and a
+`PUBLIC_URL` with a path points the sign-in form there.
+
+`FEED_TOKENS_MODE=shared` is a legacy mode that will be retired: every link and QR code holds
+`ACCESS_TOKEN`. `per-feed` tokens are recommended.
 
 ## Calendar subscription
 
