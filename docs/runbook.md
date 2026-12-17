@@ -57,12 +57,25 @@ Workflow: `.github/workflows/release.yml`.
 
 Steps (on an up-to-date `main`, after CI is green):
 
-1. Bump the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml`
-   (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`) and the version in the README "Install from GHCR" section;
-   merge that through a PR.
-2. Tag and push:
+1. On a `feat/release-X.Y.Z` branch, through a PR:
+   - `version` in `pyproject.toml` and `__version__` in `src/school_ical_pl/__init__.py` (a test
+     checks they match; it goes into the calendar `PRODID`);
+   - the `PRODID` line in the `tests/golden/*.ics` files, and nothing else in them:
+     `sed -i.bak 's#school-ical-pl//OLD//#school-ical-pl//X.Y.Z//#' tests/golden/*.ics && rm tests/golden/*.bak`,
+     then `git diff --numstat tests/golden` shows `1 1` per file;
+   - `CHANGELOG.md`: rename `Unreleased` to `X.Y.Z - YYYY-MM-DD` and add an empty `Unreleased`;
+   - the `SCHOOL_ICAL_PL_VERSION` default in `docker-compose.yml` (`${SCHOOL_ICAL_PL_VERSION:-X.Y.Z}`)
+     and in the README: the `v1.0.0` in the two `curl` URLs of the quick start (`docker-compose.yml`
+     and `.env.sample`), the `SCHOOL_ICAL_PL_VERSION=` example and the image tags; find them with
+     `grep -n '1\.0\.0' README.md` (already 1.0.0 for the first release).
+
+   Merge it (squash), then tag the merged commit on `main`, not the branch commit: the squash makes
+   a new commit, and `publish` refuses a tag whose commit is not on `main`.
+2. Update `main`, check it is the merged commit, then tag and push:
 
    ```bash
+   git switch main && git pull --ff-only
+   git log --oneline -1    # the squashed "release: X.Y.Z" commit
    git tag -a v1.0.0 -m "v1.0.0"
    git push origin v1.0.0
    ```
