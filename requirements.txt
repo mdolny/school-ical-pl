@@ -1,10 +1,10 @@
 # Direct dependencies — pinned for reproducible builds
-requests==2.33.1
+requests==2.34.2
 # Imported by the GET retry code, which needs 2.x (requests alone would allow 1.26).
 urllib3==2.8.1
-beautifulsoup4==4.14.3
-icalendar==7.0.3
+beautifulsoup4==4.15.0
+icalendar==7.3.3
 flask==3.1.3
 # QR codes of the subscribe page (pure Python, BSD).
 segno==1.6.6
-gunicorn==24.1.1
+gunicorn==27.0.1
