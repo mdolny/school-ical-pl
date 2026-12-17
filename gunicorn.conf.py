@@ -10,6 +10,10 @@ from typing import Any
 from school_ical_pl.config import auth_required
 from school_ical_pl.web.bind import check_bind
 
+# gunicorn 25.1+ opens a control socket (worker count, reload) under $HOME by default. Not used
+# here: the cache needs exactly one worker, and the image's user has no writable home.
+control_socket_disable = True
+
 
 def when_ready(server: Any) -> None:
     check_bind(
