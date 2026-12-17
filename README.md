@@ -31,11 +31,13 @@ and any other iCal-compatible app.
 You need Docker with the Compose plugin. Nothing has to be cloned: the released image comes from
 `ghcr.io/mdolny/school-ical-pl`.
 
-1. Download the compose file and the settings template of the release into an empty folder:
+1. Download the compose file and the settings template of the release into their own folder. `cp -n`
+   creates `.env` from the template only if there is none yet, so existing settings are never overwritten:
    ```bash
-   mkdir school-ical-pl && cd school-ical-pl
+   mkdir -p school-ical-pl && cd school-ical-pl || exit 1
    curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/docker-compose.yml
-   curl -fsSL https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/.env.sample -o .env
+   curl -fsSLO https://raw.githubusercontent.com/mdolny/school-ical-pl/v1.0.0/.env.sample
+   cp -n .env.sample .env
    chmod 600 .env
    ```
 

@@ -21,7 +21,7 @@ public issue.
 
    - every review conversation is resolved.
 
-Workflows from first-time outside contributors may need a maintainer's approval before they run.
+Workflow runs on pull requests from outside contributors wait for a maintainer's approval before they run.
 
 ## Commit messages
 
@@ -86,8 +86,11 @@ root and commit them together with the change:
 scripts/lock.sh             # add --upgrade to also move transitive dependencies
 ```
 
-CI installs only from `requirements-dev.lock` with `--require-hashes`, and `scripts/check_lock.py`
-fails the `Lint (ruff)` check when a lockfile no longer matches its inputs. Dependabot opens grouped
+In CI, the test and type jobs install from `requirements-dev.lock` with `--require-hashes`. Three
+tools are pinned in `.github/workflows/ci.yml` instead: ruff and pip-audit are installed with pip
+at exact versions (no hashes), and gitleaks is a release binary checked against its checksum.
+pip-audit checks `requirements.lock`. `scripts/check_lock.py` fails the `Lint (ruff)` check when a
+lockfile no longer matches its inputs. Dependabot opens grouped
 update pull requests; they follow the same rules.
 
 ## License
