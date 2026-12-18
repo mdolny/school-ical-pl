@@ -105,6 +105,12 @@ docker exec sip-check python -c "import urllib.request as u; print(u.urlopen('ht
 docker rm -f sip-check
 ```
 
+For a migration that preserves subscription links, save a nonempty sample from every legacy
+feed before stopping the old service. Start the new stack with `docker compose up -d --wait`.
+If startup fails, take the new stack down and start the stopped old stack immediately.
+After either switch, check that every saved URL returns HTTP 200 and retains its event UIDs.
+A successful `/health` request alone cannot verify subscriptions.
+
 ## Roll back
 
 - **Users on compose:** set the previous version in `.env` (for example
